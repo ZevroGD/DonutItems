@@ -122,7 +122,6 @@ button:focus-visible, a:focus-visible, select:focus-visible, .picker-item:focus-
   .updated { padding-top:0; }
   #refresh .refresh-glyph { width:21px; height:21px; }
 }
-#refresh.spinning .refresh-glyph { animation: donut-refresh-spin .8s linear infinite !important; }
 
 /* Informative project footer */
 .site-footer{display:block !important;margin-top:42px !important;padding:28px 0 8px !important;border-top:1px solid var(--line);font-family:inherit !important;letter-spacing:normal !important;color:var(--muted) !important}
@@ -156,7 +155,6 @@ button:focus-visible, a:focus-visible, select:focus-visible, .picker-item:focus-
 .custom-select.open .sort-menu{display:grid;animation:sort-pop .13s ease-out}
 .sort-menu button{border:0;border-radius:6px;background:transparent;color:#cbd6c3;text-align:left;white-space:nowrap;padding:10px 12px;font-size:11px}
 .sort-menu button:hover,.sort-menu button[aria-selected="true"]{background:#2b3825;color:var(--green)}
-@keyframes donut-refresh-spin-centered{to{transform:translate(-50%,-50%) rotate(360deg)}}
 #market-rows,#market-rows tr,#market-rows td,#market-rows .item-name{opacity:1!important;filter:none!important}
 #market-rows .item-name{color:var(--text)!important}
 #market-rows td{color:#d4dece!important}
@@ -192,121 +190,37 @@ button:focus-visible, a:focus-visible, select:focus-visible, .picker-item:focus-
 .api-modal-links a:hover{text-decoration:underline}
 
 
-/* One refresh animation implementation: keep centering separate from rotation. */
+/* Single refresh animation: the SVG stays centred on its own viewBox. */
 #refresh {
   position: relative !important;
-  display: inline-grid !important;
+  display: grid !important;
   place-items: center !important;
   width: 40px !important;
   height: 40px !important;
   min-width: 40px !important;
   min-height: 40px !important;
   padding: 0 !important;
-  line-height: normal !important;
+  line-height: 1 !important;
   overflow: hidden;
-  animation: none !important;
   transform: none !important;
+  animation: none !important;
 }
 #refresh .refresh-glyph {
   display: block !important;
   width: 21px !important;
   height: 21px !important;
   margin: 0 !important;
-  transform: none !important;
-  transform-box: fill-box;
-  transform-origin: center;
   flex: none !important;
+  transform-box: view-box !important;
+  transform-origin: 50% 50% !important;
 }
 #refresh.spinning .refresh-glyph {
-  animation: donut-refresh-rotate .8s linear infinite !important;
+  animation: donut-refresh-spin .8s linear infinite !important;
 }
-@keyframes donut-refresh-rotate {
-  to { rotate: 360deg; }
+@keyframes donut-refresh-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
 }
 @media (prefers-reduced-motion: reduce) {
   #refresh.spinning .refresh-glyph { animation-duration: 1.6s !important; }
-}
-
-
-/* Final mobile header layout: no overlapping status labels or compressed controls. */
-@media (max-width: 700px) {
-  .topbar {
-    height: 58px !important;
-    min-height: 58px;
-    padding: 0 12px !important;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-  }
-  .mobile-brand {
-    display: flex !important;
-    flex: 1 1 auto;
-    min-width: 0;
-    align-items: center;
-    gap: 8px;
-  }
-  .mobile-brand .logo {
-    flex: 0 0 34px;
-    width: 34px;
-    height: 34px;
-    font-size: 21px;
-  }
-  .mobile-brand b {
-    font-size: 16px !important;
-    white-space: nowrap;
-  }
-  .top-actions {
-    display: flex;
-    flex: 0 0 auto;
-    align-items: center;
-    gap: 7px;
-  }
-  .top-actions .live { display: none !important; }
-  #refresh {
-    flex: 0 0 40px !important;
-    width: 40px !important;
-    height: 40px !important;
-    min-width: 40px !important;
-    min-height: 40px !important;
-  }
-  #refresh .refresh-glyph {
-    display: block !important;
-    width: 20px !important;
-    height: 20px !important;
-  }
-  .key-button {
-    display: inline-flex !important;
-    flex: 0 0 auto;
-    width: auto !important;
-    min-width: 0 !important;
-    height: 40px !important;
-    min-height: 40px !important;
-    padding: 0 11px !important;
-    gap: 0 !important;
-    white-space: nowrap;
-    font-size: 11px !important;
-  }
-  .key-button .key-icon,
-  .key-button .key-state,
-  .key-button .key-chevron { display: none !important; }
-  .key-button .key-label { display: inline !important; }
-  .sidebar { padding: 9px 10px !important; }
-  .sidebar nav {
-    display: flex;
-    width: 100%;
-    overflow-x: auto;
-    overflow-y: hidden;
-    scrollbar-width: none;
-    gap: 4px;
-  }
-  .sidebar nav::-webkit-scrollbar { display: none; }
-  .nav { flex: 0 0 auto; white-space: nowrap; }
-}
-@media (max-width: 380px) {
-  .mobile-brand b { font-size: 14px !important; }
-  .mobile-brand .logo { flex-basis: 30px; width: 30px; height: 30px; }
-  .topbar { gap: 6px; padding-inline: 9px !important; }
-  .top-actions { gap: 5px; }
-  .key-button { padding-inline: 8px !important; font-size: 10px !important; }
 }
