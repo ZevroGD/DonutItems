@@ -223,3 +223,10 @@ button:focus-visible, a:focus-visible, select:focus-visible, .picker-item:focus-
 @media (prefers-reduced-motion: reduce) {
   #refresh.spinning .refresh-glyph { animation-duration: 1.6s !important; }
 }
+
+
+/* Accessibility and state clarity */
+#settings[aria-hidden="true"]{visibility:hidden}
+#settings .modal{max-height:min(88vh,760px);overflow-y:auto;overscroll-behavior:contain}
+button:disabled{cursor:not-allowed;opacity:.55}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
