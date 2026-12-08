@@ -18,8 +18,6 @@
 /* Interaction and accessibility polish */
 .selectable-row { cursor: pointer; }
 .selectable-row:hover { background: #20291e; }
-.selectable-row:focus-visible { outline: 2px solid var(--green); outline-offset: -2px; }
-#refresh.spinning { animation: donut-refresh-spin .8s linear infinite; }
 @keyframes donut-refresh-spin { to { transform: rotate(360deg); } }
 .table-scroll, .sidebar nav {
   scrollbar-width: none !important;
@@ -58,11 +56,6 @@ button:focus:not(:focus-visible), a:focus:not(:focus-visible), select:focus:not(
 button:focus-visible, a:focus-visible, select:focus-visible, .picker-item:focus-visible {
   outline: 2px solid #b7ef72;
   outline-offset: 3px;
-}
-#refresh { overflow:hidden; }
-#refresh .refresh-glyph { display:inline-block; transform-origin:50% 50%; line-height:1; }
-#refresh.spinning .refresh-glyph { animation: donut-refresh-spin .8s linear infinite; }
-#refresh.spinning { animation:none !important; transform:none !important; }
 .key-button {
   display:inline-flex; align-items:center; justify-content:center; gap:8px;
   min-height:42px; padding:0 13px; border:1px solid #394833;
@@ -128,36 +121,6 @@ button:focus-visible, a:focus-visible, select:focus-visible, .picker-item:focus-
   .updated { padding-top:0; }
   #refresh .refresh-glyph { width:21px; height:21px; }
 }
-
-/* Refresh animation belongs to the glyph, never the button surface. */
-#refresh { display:inline-grid; place-items:center; }
-#refresh .refresh-glyph { width:22px; height:22px; display:block; transform-origin:50% 50%; }
-#refresh.spinning { animation:none !important; transform:none !important; }
-#refresh.spinning .refresh-glyph { animation:donut-refresh-spin .8s linear infinite !important; }
-
-/* Final refresh control geometry: the button is stationary; only its SVG spins. */
-#refresh {
-  box-sizing: border-box !important;
-  width: 40px !important;
-  height: 40px !important;
-  min-width: 40px !important;
-  min-height: 40px !important;
-  padding: 0 !important;
-  display: flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  line-height: 0 !important;
-  vertical-align: middle;
-}
-#refresh .refresh-glyph {
-  display: block !important;
-  width: 22px !important;
-  height: 22px !important;
-  margin: 0 !important;
-  flex: 0 0 22px !important;
-  transform-origin: 50% 50% !important;
-}
-#refresh.spinning { animation: none !important; transform: none !important; }
 #refresh.spinning .refresh-glyph { animation: donut-refresh-spin .8s linear infinite !important; }
 
 /* Informative project footer */
@@ -192,11 +155,6 @@ button:focus-visible, a:focus-visible, select:focus-visible, .picker-item:focus-
 .custom-select.open .sort-menu{display:grid;animation:sort-pop .13s ease-out}
 .sort-menu button{border:0;border-radius:6px;background:transparent;color:#cbd6c3;text-align:left;white-space:nowrap;padding:10px 12px;font-size:11px}
 .sort-menu button:hover,.sort-menu button[aria-selected="true"]{background:#2b3825;color:var(--green)}
-@keyframes sort-pop{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:translateY(0)}}
-#refresh{position:relative!important;display:inline-block!important;width:40px!important;height:40px!important;min-width:40px!important;min-height:40px!important;padding:0!important;line-height:normal!important;vertical-align:middle}
-#refresh .refresh-glyph{position:absolute!important;left:50%!important;top:50%!important;width:21px!important;height:21px!important;margin:0!important;display:block!important;transform:translate(-50%,-50%)!important;transform-origin:50% 50%!important;flex:none!important}
-#refresh.spinning .refresh-glyph{animation:donut-refresh-spin-centered .8s linear infinite!important}
-#refresh.spinning{animation:none!important;transform:none!important}
 @keyframes donut-refresh-spin-centered{to{transform:translate(-50%,-50%) rotate(360deg)}}
 #market-rows,#market-rows tr,#market-rows td,#market-rows .item-name{opacity:1!important;filter:none!important}
 #market-rows .item-name{color:var(--text)!important}
@@ -231,3 +189,39 @@ button:focus-visible, a:focus-visible, select:focus-visible, .picker-item:focus-
 .api-modal-links{display:flex;gap:16px;flex-wrap:wrap;margin:12px 0 4px}
 .api-modal-links a{color:var(--green);font-size:11px;font-weight:700;text-decoration:none}
 .api-modal-links a:hover{text-decoration:underline}
+
+
+/* One refresh animation implementation: keep centering separate from rotation. */
+#refresh {
+  position: relative !important;
+  display: inline-grid !important;
+  place-items: center !important;
+  width: 40px !important;
+  height: 40px !important;
+  min-width: 40px !important;
+  min-height: 40px !important;
+  padding: 0 !important;
+  line-height: normal !important;
+  overflow: hidden;
+  animation: none !important;
+  transform: none !important;
+}
+#refresh .refresh-glyph {
+  display: block !important;
+  width: 21px !important;
+  height: 21px !important;
+  margin: 0 !important;
+  transform: none !important;
+  transform-box: fill-box;
+  transform-origin: center;
+  flex: none !important;
+}
+#refresh.spinning .refresh-glyph {
+  animation: donut-refresh-rotate .8s linear infinite !important;
+}
+@keyframes donut-refresh-rotate {
+  to { rotate: 360deg; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #refresh.spinning .refresh-glyph { animation-duration: 1.6s !important; }
+}
