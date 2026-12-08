@@ -208,3 +208,22 @@ button:focus-visible, a:focus-visible, select:focus-visible, .picker-item:focus-
 .key-state{font:8px var(--mono);letter-spacing:.5px;color:var(--green);border-left:1px solid #46553c;padding-left:8px}
 .listings-panel{margin-top:14px}
 @media(max-width:700px){.custom-select{min-width:0;flex:1}.sort-trigger{height:40px}.sort-menu{left:0;right:auto;min-width:100%}#refresh{width:40px!important;height:40px!important;flex:0 0 40px!important}.key-button{min-width:112px!important;width:auto!important;gap:6px!important}.key-button .key-state{display:none}}
+
+/* Auction house: keep price visible without horizontal scrolling on phones. */
+@media(max-width:700px){
+ #page-market .table-scroll{overflow-x:hidden}
+ #page-market table{width:100%;table-layout:fixed}
+ #page-market th,#page-market td{padding:10px 5px;font-size:10px;white-space:normal}
+ #page-market th:nth-child(1),#page-market td:nth-child(1){width:48%}
+ #page-market th:nth-child(2),#page-market td:nth-child(2){width:29%;text-align:right}
+ #page-market th:nth-child(3),#page-market td:nth-child(3){width:23%;text-align:right}
+ #page-market th:nth-child(4),#page-market td:nth-child(4),
+ #page-market th:nth-child(5),#page-market td:nth-child(5),
+ #page-market th:nth-child(6),#page-market td:nth-child(6){display:none}
+ #page-market .item-name{font-size:10px;overflow-wrap:anywhere}
+ #page-market .market-price{font-size:10px;white-space:nowrap}
+}
+#market-rows,#market-rows tr,#market-rows td,#market-rows .item-name,
+#listing-rows,#listing-rows tr,#listing-rows td{opacity:1!important;filter:none!important}
+#market-rows .item-name,#listing-rows .item-name{color:var(--text)!important}
+#market-rows .market-price,#listing-rows .price{color:var(--green)!important;font-weight:700}
