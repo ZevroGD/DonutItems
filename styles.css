@@ -230,3 +230,5 @@ button:focus-visible, a:focus-visible, select:focus-visible, .picker-item:focus-
 #settings .modal{max-height:min(88vh,760px);overflow-y:auto;overscroll-behavior:contain}
 button:disabled{cursor:not-allowed;opacity:.55}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+
+.tag.partial{background:#352a20;color:#e6bc7e}
