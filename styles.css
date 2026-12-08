@@ -20,7 +20,7 @@
 .selectable-row:hover { background: #20291e; }
 .selectable-row:focus-visible { outline: 2px solid var(--green); outline-offset: -2px; }
 #refresh.spinning { animation: donut-refresh-spin .8s linear infinite; }
-@keyframes donut-refresh-spin { to { transform: rotate(360deg); } } }
+@keyframes donut-refresh-spin { to { transform: rotate(360deg); } }
 .table-scroll, .sidebar nav {
   scrollbar-width: none !important;
   -ms-overflow-style: none !important;
