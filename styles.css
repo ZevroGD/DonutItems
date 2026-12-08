@@ -227,3 +227,7 @@ button:focus-visible, a:focus-visible, select:focus-visible, .picker-item:focus-
 #listing-rows,#listing-rows tr,#listing-rows td{opacity:1!important;filter:none!important}
 #market-rows .item-name,#listing-rows .item-name{color:var(--text)!important}
 #market-rows .market-price,#listing-rows .price{color:var(--green)!important;font-weight:700}
+
+.api-modal-links{display:flex;gap:16px;flex-wrap:wrap;margin:12px 0 4px}
+.api-modal-links a{color:var(--green);font-size:11px;font-weight:700;text-decoration:none}
+.api-modal-links a:hover{text-decoration:underline}
