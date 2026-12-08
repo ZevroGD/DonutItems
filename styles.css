@@ -128,3 +128,9 @@ button:focus-visible, a:focus-visible, select:focus-visible, .picker-item:focus-
   .updated { padding-top:0; }
   #refresh .refresh-glyph { width:21px; height:21px; }
 }
+
+/* Refresh animation belongs to the glyph, never the button surface. */
+#refresh { display:inline-grid; place-items:center; }
+#refresh .refresh-glyph { width:22px; height:22px; display:block; transform-origin:50% 50%; }
+#refresh.spinning { animation:none !important; transform:none !important; }
+#refresh.spinning .refresh-glyph { animation:donut-refresh-spin .8s linear infinite !important; }
