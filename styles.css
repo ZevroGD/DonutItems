@@ -159,3 +159,26 @@ button:focus-visible, a:focus-visible, select:focus-visible, .picker-item:focus-
 }
 #refresh.spinning { animation: none !important; transform: none !important; }
 #refresh.spinning .refresh-glyph { animation: donut-refresh-spin .8s linear infinite !important; }
+
+/* Informative project footer */
+.site-footer{display:block !important;margin-top:42px !important;padding:28px 0 8px !important;border-top:1px solid var(--line);font-family:inherit !important;letter-spacing:normal !important;color:var(--muted) !important}
+.footer-main{display:flex;justify-content:space-between;gap:40px;padding-bottom:26px}
+.footer-about{max-width:390px}
+.footer-brand{display:inline-flex;align-items:center;gap:10px;color:var(--text);font-size:17px;font-weight:800;letter-spacing:-.5px;text-decoration:none}
+.footer-mark{display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:var(--green);color:#15200f;font-size:21px;font-weight:900}
+.footer-about p{max-width:340px;margin:12px 0;color:var(--muted);font-size:12px;line-height:1.7}
+.footer-tag{font:9px var(--mono);letter-spacing:1px;color:var(--green)}
+.footer-links{display:flex;gap:65px}
+.footer-links>div{display:flex;flex-direction:column;gap:10px;min-width:125px}
+.footer-links h3{margin:2px 0 5px;color:#899584;font:9px var(--mono);letter-spacing:1.2px}
+.footer-links a,.footer-links span{color:#a7b49f;text-decoration:none;font-size:11px;line-height:1.5}
+.footer-links a:hover{color:var(--green)}
+.footer-links span{max-width:190px;color:var(--muted)}
+.footer-bottom{display:flex;justify-content:space-between;gap:14px;padding-top:16px;border-top:1px solid var(--line);color:#75806f;font:9px var(--mono);line-height:1.7}
+@media(max-width:700px){
+ .site-footer{margin-top:30px !important;padding-top:22px !important}
+ .footer-main{display:flex;flex-direction:column;gap:24px;padding-bottom:20px}
+ .footer-links{gap:26px;flex-wrap:wrap}
+ .footer-links>div{min-width:calc(50% - 14px)}
+ .footer-bottom{flex-direction:column;gap:6px;font-size:8px}
+}
