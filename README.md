@@ -3,7 +3,7 @@
 A free, unofficial DonutSMP market dashboard. Static frontend, hosted free with GitHub Pages.
 
 ## Features
-- Auction house catalogue, search, sorting, lowest known unit prices
+- Auction house catalogue, search, sorting and latest-snapshot listing prices (lowest observed unit price per item)
 - Buy orders with delivery progress
 - Per-item price history charts
 - DonutSMP server history, collector status and snapshot freshness
@@ -31,7 +31,7 @@ The dashboard uses:
 The API is independent and unofficial. Data collection may be partial or delayed. A swept auction-house price is not necessarily the true market low; a `priced_at` item has been searched directly in-game.
 
 ## Free-tier note
-Keyless access has a lower quota and 24-hour history. The app refreshes the overview every five minutes and loads other datasets only when their page is opened. Avoid repeatedly hammering refresh; API quotas are not decorative.
+Keyless access has a lower quota and 24-hour history. The dashboard refreshes market data every 5 minutes when a key is configured and every 20 minutes in keyless mode. The status endpoint is checked every 2 minutes and is not counted against the quota. Other datasets load when their page is opened or when you request them. Manual refreshes still use the API quota.
 
 ## Disclaimer
 Not affiliated with, endorsed by, or sponsored by DonutSMP, Mojang or Microsoft. Minecraft is a trademark of Mojang.
