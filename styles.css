@@ -275,3 +275,13 @@ button:disabled{cursor:not-allowed;opacity:.55}
 }
 @media(min-width:701px){.nav{min-height:42px}}
 @media(prefers-reduced-motion:reduce){.stats article{transition:none}}
+
+
+/* Keep the compact mobile navigation reachable while browsing long pages. */
+@media(max-width:700px){
+ .sidebar{position:sticky;top:0;z-index:8}
+ .topbar{position:sticky;top:66px;z-index:7}
+ .sidebar nav{overscroll-behavior-x:contain}
+ .nav{min-height:50px}
+ .sort-menu{max-height:min(55vh,360px);overflow-y:auto;overscroll-behavior:contain}
+}
