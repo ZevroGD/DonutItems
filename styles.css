@@ -59,10 +59,9 @@ button:focus-visible, a:focus-visible, select:focus-visible, .picker-item:focus-
 }
 .key-button {
   display:inline-flex; align-items:center; justify-content:center; gap:8px;
-  min-height:42px; padding:0 13px; border:1px solid #394833;
-  border-radius:10px; background:linear-gradient(145deg,#202a1e,#171f17);
-  color:#c8eaa2; font-size:11px; font-weight:600; letter-spacing:.15px;
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.035),0 2px 8px rgba(0,0,0,.12);
+  min-height:42px; padding:0 13px; border:1px solid var(--line);
+  border-radius:10px; background:var(--panel);
+  color:#d0dac9; font-size:11px; font-weight:600; letter-spacing:.15px;
 }
 .key-button:hover { border-color:#718d53; background:#263322; box-shadow:0 0 0 3px rgba(183,239,114,.07); }
 .key-icon { display:grid; place-items:center; width:19px; height:19px; border-radius:6px; background:#34472a; color:#c7f58e; font-size:12px; }
