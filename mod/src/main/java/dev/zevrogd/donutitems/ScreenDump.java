@@ -24,7 +24,7 @@ final class ScreenDump {
 
     /** Returns the dump text, or null when no container screen is open. */
     static String build(Minecraft mc) {
-        Screen screen = mc.screen;
+        Screen screen = Compat.currentScreen(mc);
         if (!(screen instanceof AbstractContainerScreen<?> containerScreen)) return null;
         AbstractContainerMenu menu = containerScreen.getMenu();
 

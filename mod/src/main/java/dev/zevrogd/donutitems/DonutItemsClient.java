@@ -2,7 +2,6 @@ package dev.zevrogd.donutitems;
 
 import com.mojang.brigadier.context.CommandContext;
 import net.fabricmc.api.ClientModInitializer;
-import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.minecraft.client.Minecraft;
@@ -12,9 +11,9 @@ public final class DonutItemsClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) ->
-                dispatcher.register(ClientCommandManager.literal("donutitems")
+                dispatcher.register(Compat.literal("donutitems")
                         .executes(DonutItemsClient::status)
-                        .then(ClientCommandManager.literal("dump").executes(DonutItemsClient::dump))));
+                        .then(Compat.literal("dump").executes(DonutItemsClient::dump))));
     }
 
     private static int status(CommandContext<FabricClientCommandSource> ctx) {

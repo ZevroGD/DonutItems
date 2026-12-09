@@ -75,10 +75,15 @@ jobs:
           {
             echo "API inspection for ${{ matrix.mc }}"
             ALL=$(find / -type f -name '*.jar' 2>/dev/null | grep -v sources)
-            MC=$(echo "$ALL" | grep -i -E 'minecraft' | xargs -r ls -S | head -n 1)
+            MC=""
+            for J in $(find ~/.gradle/caches/fabric-loom -name '*.jar' 2>/dev/null); do
+              if unzip -l "$J" 2>/dev/null | grep -q 'net/minecraft/client/Minecraft.class'; then MC="$J"; break; fi
+            done
             echo "minecraft jar: $MC"
             echo '--- Minecraft members matching screen/keyboard/clipboard'
-            javap -p -cp "$MC" net.minecraft.client.Minecraft | grep -i -E 'screen|keyboard|clipboard' | head -n 25
+            javap -p -cp "$MC" net.minecraft.client.Minecraft | grep -i -E 'screen|gui|keyboard|clipboard' | head -n 30
+            echo '--- KeyboardHandler members'
+            javap -p -cp "$MC" net.minecraft.client.KeyboardHandler | grep -i clipboard | head -n 5
             echo '--- classes in net/minecraft/client matching Keyboard/Clipboard'
             unzip -l "$MC" | awk '{print $4}' | grep -i -E 'client/(Keyboard|.*Clipboard)' | head -n 10
             echo '--- fabric command api'

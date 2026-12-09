@@ -35,3 +35,11 @@ tasks.withType(JavaCompile).configureEach {
 java {
     withSourcesJar()
 }
+
+sourceSets {
+    main {
+        java {
+            srcDir 'src/legacy/java'
+        }
+    }
+}
