@@ -1,0 +1,13 @@
+pluginManagement {
+    repositories {
+        maven { url = 'https://maven.fabricmc.net/' }
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+rootProject.name = 'donutitems'
+
+// 1.21.x builds use the remapping Loom, 26.x builds use the no-remap Loom.
+rootProject.buildFileName =
+        (providers.gradleProperty('legacy_loom').getOrElse('false') == 'true') ? 'build.legacy.gradle' : 'build.gradle'

@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "donutitems",
+  "version": "${version}",
+  "name": "DonutItems",
+  "description": "Shares DonutSMP Auction House listings with the DonutItems website.",
+  "authors": ["ZevroGD"],
+  "contact": { "homepage": "https://zevrogd.github.io/DonutItems/" },
+  "license": "All-Rights-Reserved",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["dev.zevrogd.donutitems.DonutItemsClient"]
+  },
+  "depends": {
+    "fabricloader": ">=${loader_min}",
+    "minecraft": "${minecraft_dep}",
+    "java": ">=${java_min}",
+    "fabric-api": "*"
+  }
+}

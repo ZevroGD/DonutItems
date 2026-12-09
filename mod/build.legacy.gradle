@@ -1,0 +1,37 @@
+// Minecraft 1.21.x (obfuscated, remapped with official Mojang names, Java 21).
+plugins {
+    id 'fabric-loom' version "${loom_version}"
+}
+
+version = "${mod_version}+${minecraft_version}"
+group = 'dev.zevrogd'
+base { archivesName = 'donutitems' }
+
+dependencies {
+    minecraft "com.mojang:minecraft:${minecraft_version}"
+    mappings loom.officialMojangMappings()
+    modImplementation "net.fabricmc:fabric-loader:${loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"
+}
+
+processResources {
+    inputs.property 'version', project.version
+    inputs.property 'minecraft_dep', project.minecraft_dep
+    inputs.property 'loader_min', project.loader_min
+    inputs.property 'java_min', project.java_min
+    filesMatching('fabric.mod.json') {
+        expand 'version': project.version,
+               'minecraft_dep': project.minecraft_dep,
+               'loader_min': project.loader_min,
+               'java_min': project.java_min
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = project.java_min.toInteger()
+    options.encoding = 'UTF-8'
+}
+
+java {
+    withSourcesJar()
+}

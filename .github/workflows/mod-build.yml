@@ -1,0 +1,75 @@
+name: Build mod
+on:
+  push:
+    branches: [mod]
+    paths: ['mod/**', '.github/workflows/mod-build.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mc: '1.21.11'
+            java: '21'
+            gradle: '9.2.0'
+            legacy: 'true'
+            loom: '1.14-SNAPSHOT'
+            loader: '0.18.4'
+            loader_min: '0.18.4'
+            api: '0.141.6+1.21.11'
+            dep: '~1.21.11'
+          - mc: '26.3'
+            java: '25'
+            gradle: '9.6.0'
+            legacy: 'false'
+            loom: '1.17-SNAPSHOT'
+            loader: '0.20.1'
+            loader_min: '0.19.3'
+            api: '0.167.0+26.3'
+            dep: '~26.3'
+    name: Build ${{ matrix.mc }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: ${{ matrix.gradle }}
+      - name: Build
+        working-directory: mod
+        run: |
+          set -o pipefail
+          gradle build --no-daemon --stacktrace \
+            -Plegacy_loom='${{ matrix.legacy }}' \
+            -Ploom_version='${{ matrix.loom }}' \
+            -Pminecraft_version='${{ matrix.mc }}' \
+            -Ploader_version='${{ matrix.loader }}' \
+            -Ploader_min='${{ matrix.loader_min }}' \
+            -Pfabric_api_version='${{ matrix.api }}' \
+            -Pminecraft_dep='${{ matrix.dep }}' \
+            -Pjava_min='${{ matrix.java }}' 2>&1 | tee ../build.log
+      - name: Report failure on the commit
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "Build ${{ matrix.mc }} failed. Last lines of the log:"
+            echo '```'
+            grep -v '^\s*$' build.log | grep -v '^\s*at ' | tail -n 70 | cut -c1-300
+            echo '```'
+          } > comment.md
+          gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/comments" -F body=@comment.md > /dev/null
+      - name: Upload jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: donutitems-${{ matrix.mc }}
+          path: |
+            mod/build/libs/*.jar
+            !mod/build/libs/*-sources.jar
