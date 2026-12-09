@@ -35,3 +35,31 @@ Keyless access has a lower quota and 24-hour history. The dashboard refreshes ma
 
 ## Disclaimer
 Not affiliated with, endorsed by, or sponsored by DonutSMP, Mojang or Microsoft. Minecraft is a trademark of Mojang.
+
+## Cloudflare backend (initial setup)
+
+The optional backend lives in `backend/`. The GitHub Pages frontend remains static and is not changed by this backend setup.
+
+### Deploy the Worker
+
+1. Open Cloudflare Dashboard → **Workers & Pages** → `donutitems-api` → **Edit code**.
+2. Replace the starter Worker code with the complete contents of [`backend/worker.js`](./backend/worker.js).
+3. Save and deploy.
+
+The Worker expects the existing D1 binding to be named `DB`.
+
+### Initialize D1
+
+1. Open **Storage & databases → D1 SQL Database → donutitems-db → Console**.
+2. Paste the complete contents of [`backend/schema.sql`](./backend/schema.sql).
+3. Run the SQL.
+
+### Verify read/write access
+
+After deploying the Worker and running the SQL:
+
+- Open `https://donutitems-api.parejekabs.workers.dev/api/health`. It should report `"database":"connected"`.
+- Send a **POST** request to `https://donutitems-api.parejekabs.workers.dev/api/test` (for example with an API client). It writes one fixed diagnostic row, not arbitrary user data.
+- Open `https://donutitems-api.parejekabs.workers.dev/api/test`. It should return `"stored":true` and `"value":"D1 read/write verified"`.
+
+The initial Worker exposes only health and fixed diagnostic endpoints. It does not yet collect Donut API market data or receive the website's API keys. Those will be added in a later backend milestone.
