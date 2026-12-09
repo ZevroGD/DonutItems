@@ -66,37 +66,6 @@ jobs:
             echo '```'
           } > comment.md
           gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/comments" -F body=@comment.md > /dev/null
-      - name: Inspect API names
-        if: always() && matrix.legacy == 'false'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set +e
-          {
-            echo "API inspection for ${{ matrix.mc }}"
-            ALL=$(find / -type f -name '*.jar' 2>/dev/null | grep -v sources)
-            MC=""
-            for J in $(find ~/.gradle/caches/fabric-loom -name '*.jar' 2>/dev/null); do
-              if unzip -l "$J" 2>/dev/null | grep -q 'net/minecraft/client/Minecraft.class'; then MC="$J"; break; fi
-            done
-            echo "minecraft jar: $MC"
-            echo '--- Minecraft members matching screen/keyboard/clipboard'
-            javap -p -cp "$MC" net.minecraft.client.Minecraft | grep -i -E 'screen|gui|keyboard|clipboard' | head -n 30
-            echo '--- Gui members mentioning Screen'
-            javap -p -cp "$MC" net.minecraft.client.gui.Gui | grep -E 'Screen [a-zA-Z]+\(|Screen [a-zA-Z]+;|screen' | head -n 20
-            echo '--- Minecraft methods returning Screen'
-            javap -p -cp "$MC" net.minecraft.client.Minecraft | grep -E 'screens\.Screen [a-zA-Z]+\(' | head -n 10
-            echo '--- KeyboardHandler members'
-            javap -p -cp "$MC" net.minecraft.client.KeyboardHandler | grep -i clipboard | head -n 5
-            echo '--- classes in net/minecraft/client matching Keyboard/Clipboard'
-            unzip -l "$MC" | awk '{print $4}' | grep -i -E 'client/(Keyboard|.*Clipboard)' | head -n 10
-            echo '--- fabric command api'
-            for J in $(echo "$ALL" | grep -i 'fabric-command-api-v2' | head -n 2); do
-              echo "$J"; unzip -l "$J" | awk '{print $4}' | grep -i 'client/command/v2'
-            done
-          } > inspect.md 2>&1
-          { echo '```'; cut -c1-300 inspect.md | head -n 120; echo '```'; } > comment2.md
-          gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/comments" -F body=@comment2.md > /dev/null
       - name: Upload jar
         uses: actions/upload-artifact@v4
         with:

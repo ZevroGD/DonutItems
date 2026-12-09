@@ -15,6 +15,6 @@ final class Compat {
     }
 
     static Screen currentScreen(Minecraft mc) {
-        return null; // TODO: `Minecraft.screen` no longer exists in 26.x; real accessor pending CI inspection
+        return mc.gui.screen();
     }
 }
