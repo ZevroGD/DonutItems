@@ -82,6 +82,10 @@ jobs:
             echo "minecraft jar: $MC"
             echo '--- Minecraft members matching screen/keyboard/clipboard'
             javap -p -cp "$MC" net.minecraft.client.Minecraft | grep -i -E 'screen|gui|keyboard|clipboard' | head -n 30
+            echo '--- Gui members mentioning Screen'
+            javap -p -cp "$MC" net.minecraft.client.gui.Gui | grep -E 'Screen [a-zA-Z]+\(|Screen [a-zA-Z]+;|screen' | head -n 20
+            echo '--- Minecraft methods returning Screen'
+            javap -p -cp "$MC" net.minecraft.client.Minecraft | grep -E 'screens\.Screen [a-zA-Z]+\(' | head -n 10
             echo '--- KeyboardHandler members'
             javap -p -cp "$MC" net.minecraft.client.KeyboardHandler | grep -i clipboard | head -n 5
             echo '--- classes in net/minecraft/client matching Keyboard/Clipboard'
