@@ -27,6 +27,7 @@ jobs:
       - name: Test the Worker code
         run: |
           node --check backend/worker.js
+          node --test backend/test/worker.test.mjs
       - name: Deploy
         run: |
           set -o pipefail

@@ -14,6 +14,7 @@ jobs:
       matrix:
         include:
           - mc: '1.21.11'
+            compat: 'legacy'
             java: '21'
             gradle: '9.2.0'
             legacy: 'true'
@@ -23,6 +24,7 @@ jobs:
             api: '0.141.6+1.21.11'
             dep: '~1.21.11'
           - mc: '26.1.2'
+            compat: 'v261'
             java: '25'
             gradle: '9.6.0'
             legacy: 'false'
@@ -32,6 +34,7 @@ jobs:
             api: '0.154.0+26.1.2'
             dep: '~26.1'
           - mc: '26.2'
+            compat: 'v26'
             java: '25'
             gradle: '9.6.0'
             legacy: 'false'
@@ -41,6 +44,7 @@ jobs:
             api: '0.158.0+26.2'
             dep: '~26.2'
           - mc: '26.3'
+            compat: 'v26'
             java: '25'
             gradle: '9.6.0'
             legacy: 'false'
@@ -71,6 +75,7 @@ jobs:
             -Ploader_min='${{ matrix.loader_min }}' \
             -Pfabric_api_version='${{ matrix.api }}' \
             -Pminecraft_dep='${{ matrix.dep }}' \
+            -Pcompat_dir='${{ matrix.compat }}' \
             -Pjava_min='${{ matrix.java }}' 2>&1 | tee ../build.log
       - name: Report failure on the commit
         if: failure()

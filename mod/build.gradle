@@ -38,7 +38,7 @@ java {
 sourceSets {
     main {
         java {
-            srcDir 'src/v26/java'
+            srcDir "src/${compat_dir}/java"
         }
     }
 }

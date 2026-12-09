@@ -62,6 +62,37 @@ SELECT item, hour, o, h, l, c, n FROM built
 WHERE NOT (o = h AND l = o AND c = o AND (hour % 24) <> 0)
 `;
 
+// ---- mod ingest ---------------------------------------------------------------------------------
+const INGEST_MAX_BYTES = 40000;
+const INGEST_MAX_LISTINGS = 60;
+const ITEM_RE = /^[a-z0-9_.-]+(:[a-z0-9_.\/-]+)?$/;
+const SELLER_RE = /^[.A-Za-z0-9_]{1,24}$/;
+const NAME_RE = /^[A-Za-z0-9_]{3,16}$/;
+const TOKEN_RE = /^[0-9a-f]{64}$/;
+
+const SQL_UPSERT_LISTING = `
+INSERT INTO listings_seen (k, item, variant, name, count, price, unit, seller, worth, first_seen, last_seen, ends_at)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11)
+ON CONFLICT(k) DO UPDATE SET last_seen = excluded.last_seen, ends_at = excluded.ends_at
+WHERE listings_seen.last_seen < excluded.last_seen - 600000`;
+const SQL_INSERT_REPORT = "INSERT OR IGNORE INTO listing_reports (k, id, at) VALUES (?1, ?2, ?3)";
+const SQL_UPSERT_CONTRIBUTOR = `
+INSERT INTO contributors (id, name, name_lc, public, first_seen, last_seen, last_batch, mc, mod_ver, reports_total)
+VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?5, ?6, ?7, ?8)
+ON CONFLICT(id) DO UPDATE SET
+  name = excluded.name, name_lc = excluded.name_lc, public = excluded.public,
+  last_seen = excluded.last_seen, last_batch = excluded.last_batch,
+  mc = excluded.mc, mod_ver = excluded.mod_ver,
+  reports_total = contributors.reports_total + excluded.reports_total`;
+const SQL_UPSERT_DAILY = `
+INSERT INTO contrib_daily (id, day, reports) VALUES (?1, ?2, ?3)
+ON CONFLICT(id, day) DO UPDATE SET reports = contrib_daily.reports + excluded.reports`;
+const SQL_BUMP_BUDGET = `
+INSERT INTO app_meta (key, value, updated_at) VALUES (?1, ?2, ?3)
+ON CONFLICT(key) DO UPDATE SET
+  value = CAST(CAST(app_meta.value AS INTEGER) + CAST(excluded.value AS INTEGER) AS TEXT),
+  updated_at = excluded.updated_at`;
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -80,6 +111,14 @@ export default {
         }
       });
     }
+    if (request.method === "POST" && url.pathname === "/v1/ingest") {
+      try {
+        return await ingest(request, env);
+      } catch (error) {
+        console.error("ingest failed", error && error.message);
+        return json({ error: "Internal error" }, 500);
+      }
+    }
     if (request.method !== "GET" && request.method !== "HEAD") {
       return json({ error: "Method not allowed" }, 405, origin);
     }
@@ -90,7 +129,7 @@ export default {
           return json({
             name: "DonutItems API",
             status: "online",
-            endpoints: ["/api/health", "/v1/ah/items", "/v1/orders", "/v1/status", "/v1/history"]
+            endpoints: ["/api/health", "/v1/ah/items", "/v1/orders", "/v1/status", "/v1/history", "/v1/contributors", "/v1/seen", "POST /v1/ingest"]
           }, 200, origin);
         case "/api/health":
           return await health(env, origin);
@@ -102,6 +141,10 @@ export default {
           return await storedStatus(env, origin);
         case "/v1/history":
           return await history(env, url, origin);
+        case "/v1/contributors":
+          return await contributors(env, url, origin);
+        case "/v1/seen":
+          return await seen(env, url, origin);
         default:
           return json({ error: "Not found" }, 404, origin);
       }
@@ -219,6 +262,220 @@ export function buildPoints(seedClose, rows, startHour, nowHour, live) {
     else points.push(point);
   }
   return points;
+}
+
+// ---- ingest endpoint ----------------------------------------------------------------------------
+
+// 53-bit string hash. Fast and sync, which matters under the 10 ms CPU limit; collisions are ~1 in 9e15.
+export function hash53(str, seed = 0) {
+  let h1 = 0xdeadbeef ^ seed, h2 = 0x41c6ce57 ^ seed;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16).padStart(14, "0");
+}
+
+function clean(value, max) {
+  if (typeof value !== "string") return "";
+  return value.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, max);
+}
+
+function intIn(value, min, max) {
+  return Number.isSafeInteger(value) && value >= min && value <= max ? value : null;
+}
+
+// Returns a normalised listing, or null when anything is off. Nothing from the client is trusted.
+export function validateListing(x, now) {
+  if (!x || typeof x !== "object") return null;
+  const item = clean(x.item, 80);
+  if (!item || !ITEM_RE.test(item)) return null;
+  const seller = clean(x.seller, 24);
+  if (!SELLER_RE.test(seller)) return null;
+  const count = intIn(x.count, 1, 2304);
+  const price = intIn(x.price, 1, 1e13);
+  if (count == null || price == null) return null;
+  const ttl = x.ttl == null ? null : intIn(x.ttl, 0, 7 * 86400);
+  if (x.ttl != null && ttl == null) return null;
+  const worth = x.worth == null ? null : intIn(x.worth, 0, 1e13);
+  if (x.worth != null && worth == null) return null;
+  const variant = clean(x.variant, 200);
+  return {
+    item, seller, count, price, worth, variant,
+    name: clean(x.name, 80),
+    unit: price / count,
+    endsAt: ttl == null ? null : now + ttl * 1000,
+    k: hash53(`${item}|${variant}|${seller.toLowerCase()}|${price}|${count}`)
+  };
+}
+
+async function sha256Hex(text) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function ingestJson(data, status, retryAfter) {
+  const headers = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
+  if (retryAfter) headers["retry-after"] = String(Math.ceil(retryAfter));
+  return new Response(JSON.stringify(data), { status, headers });
+}
+
+async function ingest(request, env) {
+  if (env.INGEST_ENABLED === "0") return ingestJson({ error: "Ingest is paused", retry_after: 3600 }, 503, 3600);
+
+  const auth = request.headers.get("authorization") || "";
+  const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+  if (!TOKEN_RE.test(token)) return ingestJson({ error: "Missing or malformed token" }, 401);
+
+  const declared = Number(request.headers.get("content-length") || 0);
+  if (declared > INGEST_MAX_BYTES) return ingestJson({ error: "Payload too large" }, 413);
+  const text = await request.text();
+  if (text.length > INGEST_MAX_BYTES) return ingestJson({ error: "Payload too large" }, 413);
+
+  let payload;
+  try { payload = JSON.parse(text); } catch { return ingestJson({ error: "Invalid JSON" }, 400); }
+  if (!payload || payload.v !== 1 || !Array.isArray(payload.listings)) return ingestJson({ error: "Unsupported payload" }, 400);
+  if (payload.listings.length === 0 || payload.listings.length > INGEST_MAX_LISTINGS) {
+    return ingestJson({ error: `Send 1 to ${INGEST_MAX_LISTINGS} listings per batch` }, 400);
+  }
+
+  const now = Date.now();
+  const day = Math.floor(now / DAY_MS);
+  const listings = [];
+  let rejected = 0;
+  const seenKeys = new Set();
+  for (const raw of payload.listings) {
+    const listing = validateListing(raw, now);
+    if (!listing) { rejected++; continue; }
+    if (seenKeys.has(listing.k)) continue;
+    seenKeys.add(listing.k);
+    listings.push(listing);
+  }
+  if (listings.length === 0) return ingestJson({ error: "No valid listings", rejected }, 422);
+
+  const id = await sha256Hex(token);
+  const mc = clean(payload.mc, 20);
+  const modVer = clean(payload.mod, 20);
+  const wantsName = payload.public === true && NAME_RE.test(clean(payload.name, 16));
+  const wantedName = wantsName ? clean(payload.name, 16) : null;
+
+  const minGap = intVar(env.INGEST_MIN_GAP_SEC, 30) * 1000;
+  const dailyCap = intVar(env.INGEST_DAILY_CAP, 3000);
+  const budget = intVar(env.INGEST_DAILY_WRITE_BUDGET, 30000);
+  const nextSend = intVar(env.INGEST_NEXT_SEND_SEC, 60);
+  const budgetKey = "ingest_writes_" + day;
+
+  const [contribRes, dailyRes, budgetRes, nameRes] = await env.DB.batch([
+    env.DB.prepare("SELECT banned, last_batch FROM contributors WHERE id = ?1").bind(id),
+    env.DB.prepare("SELECT reports FROM contrib_daily WHERE id = ?1 AND day = ?2").bind(id, day),
+    env.DB.prepare("SELECT value FROM app_meta WHERE key = ?1").bind(budgetKey),
+    env.DB.prepare("SELECT id FROM contributors WHERE name_lc = ?1").bind(wantedName ? wantedName.toLowerCase() : "")
+  ]);
+  const known = contribRes.results[0];
+  if (known && known.banned) return ingestJson({ error: "Not accepted" }, 403);
+  if (known && now - known.last_batch < minGap) {
+    const wait = (minGap - (now - known.last_batch)) / 1000;
+    return ingestJson({ error: "Too fast", retry_after: Math.ceil(wait), next_send_after: nextSend }, 429, wait);
+  }
+  const todayReports = dailyRes.results[0] ? dailyRes.results[0].reports : 0;
+  if (todayReports >= dailyCap) {
+    const wait = (day + 1) * DAY_MS - now;
+    return ingestJson({ error: "Daily limit reached", retry_after: Math.ceil(wait / 1000), next_send_after: 3600 }, 429, wait / 1000);
+  }
+  const used = budgetRes.results[0] ? Number(budgetRes.results[0].value) || 0 : 0;
+  if (used >= budget) {
+    const wait = (day + 1) * DAY_MS - now;
+    return ingestJson({ error: "Server is at capacity for today", retry_after: Math.ceil(wait / 1000), next_send_after: 3600 }, 503, wait / 1000);
+  }
+
+  // A name already claimed by somebody else stays theirs; this install just appears anonymously.
+  const nameTaken = wantedName && nameRes.results[0] && nameRes.results[0].id !== id;
+  const finalName = wantedName && !nameTaken ? wantedName : null;
+
+  // Phase 1: listings and "who saw it". New (listing, contributor) pairs are what the leaderboard counts.
+  const statements = [];
+  for (const l of listings) {
+    statements.push(env.DB.prepare(SQL_UPSERT_LISTING).bind(l.k, l.item, l.variant, l.name, l.count, l.price, l.unit, l.seller, l.worth, now, l.endsAt));
+    statements.push(env.DB.prepare(SQL_INSERT_REPORT).bind(l.k, id, now));
+  }
+  let fresh = 0;
+  for (let i = 0; i < statements.length; i += 50) {
+    const results = await env.DB.batch(statements.slice(i, i + 50));
+    results.forEach((res, index) => {
+      if ((i + index) % 2 === 1) fresh += (res.meta && res.meta.changes) || 0;
+    });
+  }
+  fresh = Math.min(fresh, Math.max(0, dailyCap - todayReports));
+
+  // Phase 2: bookkeeping.
+  await env.DB.batch([
+    env.DB.prepare(SQL_UPSERT_CONTRIBUTOR).bind(id, finalName, finalName ? finalName.toLowerCase() : null, finalName ? 1 : 0, now, mc, modVer, fresh),
+    env.DB.prepare(SQL_UPSERT_DAILY).bind(id, day, fresh),
+    env.DB.prepare(SQL_BUMP_BUDGET).bind(budgetKey, String(listings.length * 3 + fresh + 3), new Date(now).toISOString())
+  ]);
+
+  return ingestJson({
+    ok: true,
+    accepted: listings.length,
+    rejected,
+    new: fresh,
+    next_send_after: nextSend,
+    name_status: wantsName ? (nameTaken ? "taken" : "ok") : "private"
+  }, 200);
+}
+
+async function contributors(env, url, origin) {
+  const period = url.searchParams.get("period") === "all" ? "all" : "week";
+  const limit = Math.min(100, Math.max(1, parseInt(url.searchParams.get("limit") || "25", 10) || 25));
+  const now = Date.now();
+  const day = Math.floor(now / DAY_MS);
+  const leadersQuery = period === "all"
+    ? env.DB.prepare(
+        "SELECT name, reports_total AS reports FROM contributors WHERE public = 1 AND name IS NOT NULL AND banned = 0 " +
+        "AND reports_total > 0 ORDER BY reports_total DESC, first_seen ASC LIMIT ?1"
+      ).bind(limit)
+    : env.DB.prepare(
+        "SELECT c.name AS name, SUM(d.reports) AS reports FROM contrib_daily d JOIN contributors c ON c.id = d.id " +
+        "WHERE d.day >= ?1 AND c.public = 1 AND c.name IS NOT NULL AND c.banned = 0 " +
+        "GROUP BY c.id ORDER BY reports DESC, c.first_seen ASC LIMIT ?2"
+      ).bind(day - 6, limit);
+  const [leaders, totals] = await env.DB.batch([
+    leadersQuery,
+    env.DB.prepare(
+      "SELECT COUNT(*) AS contributors, COALESCE(SUM(reports_total), 0) AS reports, " +
+      "COALESCE(SUM(CASE WHEN last_seen > ?1 THEN 1 ELSE 0 END), 0) AS active_24h FROM contributors WHERE banned = 0"
+    ).bind(now - DAY_MS)
+  ]);
+  return json({
+    period,
+    leaders: leaders.results.map((row, i) => ({ rank: i + 1, name: row.name, reports: row.reports })),
+    totals: totals.results[0] || { contributors: 0, reports: 0, active_24h: 0 }
+  }, 200, origin, "public, max-age=120");
+}
+
+// Listings reported by mod users in the last 3 hours, cheapest first. `reporters` >= 2 means corroborated.
+async function seen(env, url, origin) {
+  const item = url.searchParams.get("item") || "";
+  if (!item || item.length > 80) return json({ error: "item is required" }, 400, origin);
+  const limit = Math.min(100, Math.max(1, parseInt(url.searchParams.get("limit") || "45", 10) || 45));
+  const now = Date.now();
+  const rows = await env.DB.prepare(
+    "SELECT l.variant, l.name, l.count, l.price, l.unit, l.seller, l.last_seen, " +
+    "(SELECT COUNT(*) FROM listing_reports r WHERE r.k = l.k) AS reporters " +
+    "FROM listings_seen l WHERE l.item = ?1 AND l.last_seen > ?2 AND (l.ends_at IS NULL OR l.ends_at > ?3) " +
+    "ORDER BY l.unit ASC LIMIT ?4"
+  ).bind(item, now - 3 * HOUR_MS, now, limit).all();
+  return json({
+    item,
+    listings: rows.results.map((r) => ({
+      name: r.name, variant: r.variant, count: r.count, price: r.price, unit_price: r.unit,
+      seller: r.seller, reporters: r.reporters, seen_at: r.last_seen
+    })),
+    snapshot: { source: "contributors", at: now }
+  }, 200, origin, "public, max-age=30");
 }
 
 // ---- cron ---------------------------------------------------------------------------------------
@@ -350,6 +607,13 @@ async function rollup(env, now) {
     await env.DB.prepare(ROLLUP_SQL).bind(hr * HOUR_MS).run();
   }
   await setMeta(env, "last_rollup_hour", currentHour - 1, now);
+  const seenCutoff = now - 3 * HOUR_MS;
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM listings_seen WHERE last_seen < ?1").bind(seenCutoff),
+    env.DB.prepare("DELETE FROM listing_reports WHERE at < ?1").bind(seenCutoff),
+    env.DB.prepare("DELETE FROM contrib_daily WHERE day < ?1").bind(Math.floor(now / DAY_MS) - 90),
+    env.DB.prepare("DELETE FROM app_meta WHERE key LIKE 'ingest_writes_%' AND key < ?1").bind("ingest_writes_" + (Math.floor(now / DAY_MS) - 2))
+  ]);
   return `rolled up hours ${from}..${currentHour - 1}`;
 }
 

@@ -6,7 +6,7 @@ import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 
-/** The few spots where Minecraft 1.21.x and 26.x differ. This is the 26.x side. */
+/** The few spots where Minecraft 1.21.x and 26.x differ. This is the 26.2+ side (screen lives on Minecraft.gui). */
 final class Compat {
     private Compat() {}
 

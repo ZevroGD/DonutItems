@@ -39,7 +39,7 @@ java {
 sourceSets {
     main {
         java {
-            srcDir 'src/legacy/java'
+            srcDir "src/${compat_dir}/java"
         }
     }
 }

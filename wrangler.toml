@@ -28,3 +28,10 @@ QUOTA_RESERVE = "300"
 # Hourly candles are kept this long. Raw snapshots only long enough to build them.
 RETENTION_DAYS = "30"
 RAW_KEEP_HOURS = "12"
+
+# Mod ingest limits. Free D1 allows 100k row writes a day in total, so the ingest budget is capped.
+INGEST_ENABLED = "1"
+INGEST_MIN_GAP_SEC = "30"
+INGEST_NEXT_SEND_SEC = "60"
+INGEST_DAILY_CAP = "3000"
+INGEST_DAILY_WRITE_BUDGET = "30000"
