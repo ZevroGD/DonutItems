@@ -1,0 +1,30 @@
+name = "donutitems-api"
+main = "backend/worker.js"
+compatibility_date = "2026-06-01"
+workers_dev = true
+
+[observability]
+enabled = true
+
+# One trigger. The code decides which jobs are due on each run.
+[triggers]
+crons = ["*/5 * * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "donutitems-db"
+# The deploy workflow looks the real id up by name and swaps this placeholder in.
+database_id = "__D1_DATABASE_ID__"
+migrations_dir = "backend/migrations"
+
+[vars]
+# Minutes between Donut API pulls. Keyless access has a much lower quota, so it polls less.
+AH_EVERY_MIN = "5"
+ORDERS_EVERY_MIN = "10"
+AH_EVERY_MIN_KEYLESS = "20"
+ORDERS_EVERY_MIN_KEYLESS = "60"
+# Stop pulling when this few requests remain in the month.
+QUOTA_RESERVE = "300"
+# Hourly candles are kept this long. Raw snapshots only long enough to build them.
+RETENTION_DAYS = "30"
+RAW_KEEP_HOURS = "12"
