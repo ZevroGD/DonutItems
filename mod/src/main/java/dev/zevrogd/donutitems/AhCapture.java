@@ -2,8 +2,8 @@ package dev.zevrogd.donutitems;
 
 import dev.zevrogd.donutitems.core.Listing;
 import dev.zevrogd.donutitems.core.LoreParser;
+import dev.zevrogd.donutitems.core.Titles;
 import java.util.List;
-import java.util.Locale;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
@@ -56,22 +56,27 @@ final class AhCapture {
             setReport("opened '" + title + "', but this is not DonutSMP (and devMode is off)");
             return;
         }
-        if (!title.toUpperCase(Locale.ROOT).contains("AUCTION")) {
-            setReport("opened '" + title + "': the title does not contain AUCTION, so it was ignored");
+        if (!Titles.isAuctionPage(title)) {
+            setReport("opened '" + title + "': not an Auction page (the title must start with Auction and contain Page), ignored");
             return;
         }
 
         AbstractContainerMenu menu = containerScreen.getMenu();
         int filled = 0;
         int containerSlots = 0;
+        int identity = 0;
         for (Slot slot : menu.slots) {
             if (slot.container instanceof Inventory) continue;
             containerSlots++;
-            if (!slot.getItem().isEmpty()) filled++;
+            ItemStack held = slot.getItem();
+            if (held.isEmpty()) continue;
+            filled++;
+            // A new page (or any re-sent content) arrives as new item objects, even when the counts look the same.
+            identity = identity * 31 + System.identityHashCode(held);
         }
         // The real Auction House is 6 rows: five rows of listings and a bottom row of buttons. Skip the buttons.
         int listingSlots = containerSlots == 54 ? 45 : containerSlots;
-        String signature = menu.containerId + ":" + menu.getStateId() + ":" + filled;
+        String signature = title + "|" + menu.containerId + ":" + menu.getStateId() + ":" + filled + ":" + identity;
         if (signature.equals(lastSignature)) return;
         lastSignature = signature;
 

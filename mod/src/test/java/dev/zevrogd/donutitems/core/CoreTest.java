@@ -133,4 +133,17 @@ class CoreTest {
         assertTrue(!json.contains("seller") && !json.contains("ttl") && !json.contains("worth"), json);
         assertTrue(json.contains("\"price\":5"));
     }
+
+    @Test
+    void auctionTitles() {
+        assertTrue(Titles.isAuctionPage("Auction (Page 1)"));
+        assertTrue(Titles.isAuctionPage("Auction (Page 2)"));
+        assertTrue(Titles.isAuctionPage("Auction (Page 37)"));
+        assertTrue(Titles.isAuctionPage("AUCTION PAGE 1"));
+        assertTrue(Titles.isAuctionPage("  auction (page 3)  "));
+        assertTrue(!Titles.isAuctionPage("Your Auction Listings"));
+        assertTrue(!Titles.isAuctionPage("Auction"));
+        assertTrue(!Titles.isAuctionPage("Chest"));
+        assertTrue(!Titles.isAuctionPage(null));
+    }
 }
