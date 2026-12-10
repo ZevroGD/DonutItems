@@ -1,0 +1,83 @@
+package dev.zevrogd.donutitems;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.SecureRandom;
+import java.util.Properties;
+import net.fabricmc.loader.api.FabricLoader;
+
+/** User settings. Everything is off until the player turns it on. */
+final class Config {
+    static final String DEFAULT_ENDPOINT = "https://donutitems-api.parejekabs.workers.dev/v1/ingest";
+    private static final Config INSTANCE = new Config();
+
+    /** Send Auction House listings to the DonutItems site. Off by default. */
+    volatile boolean share = false;
+    /** The player has been through the settings screen at least once. */
+    volatile boolean decided = false;
+    /** Show the player's name on the public leaderboard. Off by default. */
+    volatile boolean publicName = false;
+    /** Random per-install id. Only its hash is stored by the server. */
+    volatile String token = "";
+    volatile String endpoint = DEFAULT_ENDPOINT;
+
+    private Config() {}
+
+    static Config get() {
+        return INSTANCE;
+    }
+
+    private static Path file() {
+        return FabricLoader.getInstance().getConfigDir().resolve("donutitems").resolve("config.properties");
+    }
+
+    static void load() {
+        Config c = INSTANCE;
+        Properties p = new Properties();
+        Path file = file();
+        if (Files.isRegularFile(file)) {
+            try (InputStream in = Files.newInputStream(file)) {
+                p.load(in);
+            } catch (IOException ignored) {
+                // fall back to defaults
+            }
+        }
+        c.share = Boolean.parseBoolean(p.getProperty("share", "false"));
+        c.decided = Boolean.parseBoolean(p.getProperty("decided", "false"));
+        c.publicName = Boolean.parseBoolean(p.getProperty("publicName", "false"));
+        String endpoint = p.getProperty("endpoint", DEFAULT_ENDPOINT).trim();
+        c.endpoint = endpoint.startsWith("https://") ? endpoint : DEFAULT_ENDPOINT;
+        String token = p.getProperty("token", "");
+        c.token = token.matches("[0-9a-f]{64}") ? token : newToken();
+        c.save();
+    }
+
+    synchronized void save() {
+        Properties p = new Properties();
+        p.setProperty("share", Boolean.toString(share));
+        p.setProperty("decided", Boolean.toString(decided));
+        p.setProperty("publicName", Boolean.toString(publicName));
+        p.setProperty("token", token);
+        p.setProperty("endpoint", endpoint);
+        try {
+            Path file = file();
+            Files.createDirectories(file.getParent());
+            try (OutputStream out = Files.newOutputStream(file)) {
+                p.store(out, "DonutItems settings. Delete the token line to get a new anonymous id.");
+            }
+        } catch (IOException ignored) {
+            // settings simply will not persist
+        }
+    }
+
+    private static String newToken() {
+        byte[] bytes = new byte[32];
+        new SecureRandom().nextBytes(bytes);
+        StringBuilder sb = new StringBuilder(64);
+        for (byte b : bytes) sb.append(String.format("%02x", b));
+        return sb.toString();
+    }
+}

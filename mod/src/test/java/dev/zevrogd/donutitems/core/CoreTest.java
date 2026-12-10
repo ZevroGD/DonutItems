@@ -1,0 +1,74 @@
+package dev.zevrogd.donutitems.core;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+class CoreTest {
+    @Test
+    void parsesARealListing() {
+        // Lines copied from a real DonutSMP dump (Donut's Auctions reference data).
+        var p = LoreParser.parse(List.of("Chainmail Boots", "Price: $100", "Seller: .Mythical6142", "Time Left: 23h 56m 23s", "Worth: $15"));
+        assertEquals(100, p.price());
+        assertEquals(".Mythical6142", p.seller());
+        assertEquals(23 * 3600 + 56 * 60 + 23, p.ttlSeconds());
+        assertEquals(15, p.worth());
+        assertEquals("", p.variant());
+    }
+
+    @Test
+    void parsesCompactPricesAndFormatCodes() {
+        assertEquals(1750, LoreParser.parseMoney("$1.75k"));
+        assertEquals(2_500_000, LoreParser.parseMoney(" $2.5M "));
+        assertEquals(1250, LoreParser.parseMoney("$1,250"));
+        assertEquals(3_000_000_000L, LoreParser.parseMoney("$3B"));
+        assertEquals(-1, LoreParser.parseMoney("free"));
+        assertEquals(-1, LoreParser.parseMoney(null));
+        var p = LoreParser.parse(List.of("Map", "\u00a7fPrice: \u00a7a$5", "\u00a7fSeller: \u00a7aTheromba", "\u00a7fTime Left: \u00a7a2h", "\u00a77Worth: \u00a7a$1"));
+        assertEquals(5, p.price());
+        assertEquals("Theromba", p.seller());
+        assertEquals(7200, p.ttlSeconds());
+    }
+
+    @Test
+    void durationsAndEdgeCases() {
+        assertEquals(86400 + 3600 + 60 + 1, LoreParser.parseDuration("1d 1h 1m 1s"));
+        assertEquals(-1, LoreParser.parseDuration("soon"));
+        assertNull(LoreParser.parse(List.of("Dirt", "Price: $5", "Time Left: 1h")), "no seller");
+        assertNull(LoreParser.parse(List.of("Dirt", "Seller: a", "Time Left: 1h")), "no price");
+        assertNull(LoreParser.parse(List.of("Dirt", "Price: $5", "Seller: a")), "no time left");
+        assertNull(LoreParser.parse(List.of("Dirt")));
+        assertNull(LoreParser.parse(null));
+    }
+
+    @Test
+    void enchantsBecomeTheVariant() {
+        var p = LoreParser.parse(List.of("Enchanted Book", "Lunge III", "Price: $81.6k", "Seller: x", "Time Left: 3h"));
+        assertEquals("Lunge III", p.variant());
+        assertEquals(81600, p.price());
+    }
+
+    @Test
+    void keyMatchesTheServersIdea() {
+        var a = new Listing("minecraft:dirt", "Dirt", "", 64, 100, "Bob", 10, -1);
+        var b = new Listing("minecraft:dirt", "Dirt", "", 64, 100, "BOB", 99, 5);
+        var c = new Listing("minecraft:dirt", "Dirt", "", 64, 101, "Bob", 10, -1);
+        assertEquals(a.key(), b.key());
+        assertNotEquals(a.key(), c.key());
+    }
+
+    @Test
+    void jsonBatchIsValidAndEscaped() {
+        var l = new Listing("minecraft:dirt", "Di\"rt\n", "", 1, 5, "Bob", 60, -1);
+        String json = Json.batch("0.2.0", "26.3", true, "Steve_1", List.of(l));
+        assertTrue(json.startsWith("{\"v\":1,\"mod\":\"0.2.0\",\"mc\":\"26.3\",\"public\":true,\"name\":\"Steve_1\""));
+        assertTrue(json.contains("\"name\":\"Di\\\"rt\\n\""));
+        assertTrue(!json.contains("worth"));
+        String anon = Json.batch("0.2.0", "26.3", false, "Steve_1", List.of(l));
+        assertTrue(!anon.contains("Steve_1") && !anon.contains("public"));
+    }
+}
