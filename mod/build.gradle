@@ -3,7 +3,8 @@ plugins {
     id 'net.fabricmc.fabric-loom' version "${loom_version}"
 }
 
-version = "${mod_version}+${minecraft_version}"
+// CI passes -Pbuild_id=b<commit> for test builds so the jar says exactly which build it is. Tagged releases omit it.
+version = project.hasProperty('build_id') && project.build_id ? "${mod_version}-${build_id}+${minecraft_version}" : "${mod_version}+${minecraft_version}"
 group = 'dev.zevrogd'
 base { archivesName = 'donutitems' }
 

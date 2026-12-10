@@ -85,10 +85,8 @@ final class Uploader {
                 if (batch.size() >= BATCH) break;
             }
 
-            String mod = FabricLoader.getInstance().getModContainer("donutitems")
-                    .map(c -> c.getMetadata().getVersion().getFriendlyString()).orElse("unknown");
-            String mc = FabricLoader.getInstance().getModContainer("minecraft")
-                    .map(c -> c.getMetadata().getVersion().getFriendlyString()).orElse("unknown");
+            String mod = Versions.mod();
+            String mc = Versions.minecraft();
             String name = config.publicName ? Compat.playerName(Minecraft.getInstance()) : null;
             String body = Json.batch(mod, mc, config.publicName, name, batch);
 

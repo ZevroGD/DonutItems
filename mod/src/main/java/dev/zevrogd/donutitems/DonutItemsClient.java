@@ -8,18 +8,21 @@ import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallba
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import com.mojang.logging.LogUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.network.chat.Component;
 
 public final class DonutItemsClient implements ClientModInitializer {
+    private static final org.slf4j.Logger LOG = LogUtils.getLogger();
     private static boolean noticeShown = false;
 
     @Override
     public void onInitializeClient() {
         Config.load();
         Uploader.start();
+        LOG.info("[DonutItems] {} loaded on Minecraft {} (sharing={}, devMode={})", Versions.mod(), Versions.minecraft(), Config.get().share, Config.get().devMode);
 
         ClientTickEvents.END_CLIENT_TICK.register(AhCapture::tick);
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> client.execute(() -> firstRunNotice(client)));
@@ -30,6 +33,7 @@ public final class DonutItemsClient implements ClientModInitializer {
                         .then(Compat.literal("status").executes(DonutItemsClient::status))
                         .then(Compat.literal("privacy").executes(DonutItemsClient::privacy))
                         .then(Compat.literal("dump").executes(DonutItemsClient::dump))
+                        .then(Compat.literal("selftest").executes(DonutItemsClient::selftest))
                         .then(Compat.literal("chart")
                                 .executes(ctx -> chart(ctx, null))
                                 .then(RequiredArgumentBuilder.<FabricClientCommandSource, String>argument("item", StringArgumentType.word())
@@ -75,10 +79,12 @@ public final class DonutItemsClient implements ClientModInitializer {
     private static int status(CommandContext<FabricClientCommandSource> ctx) {
         Config c = Config.get();
         Minecraft mc = ctx.getSource().getClient();
-        ctx.getSource().sendFeedback(Component.literal("DonutItems: " + (DonutServer.isConnected(mc) ? "on DonutSMP" : "not on DonutSMP")
+        ctx.getSource().sendFeedback(Component.literal("DonutItems " + Versions.mod() + " on Minecraft " + Versions.minecraft()));
+        ctx.getSource().sendFeedback(Component.literal((DonutServer.isConnected(mc) ? "on DonutSMP" : "not on DonutSMP")
                 + " | sharing " + (c.share ? "ON" : "OFF") + " | leaderboard name " + (c.publicName ? "ON" : "OFF")));
-        if (c.devMode) ctx.getSource().sendFeedback(Component.literal("DonutItems: TEST MODE is on (devMode in config.properties). Listings go to dryrun.log and nothing is sent."));
-        ctx.getSource().sendFeedback(Component.literal("DonutItems: " + Uploader.status()));
+        if (c.devMode) ctx.getSource().sendFeedback(Component.literal("TEST MODE is on (devMode in config.properties). Listings go to dryrun.log and nothing is sent."));
+        ctx.getSource().sendFeedback(Component.literal("Last Auction screen: " + AhCapture.report()));
+        ctx.getSource().sendFeedback(Component.literal("Uploader: " + Uploader.status()));
         return 1;
     }
 
@@ -95,25 +101,39 @@ public final class DonutItemsClient implements ClientModInitializer {
         return 1;
     }
 
+    /** Writes the last Auction screen that was seen. Close the screen first: commands cannot be typed while it is open. */
     private static int dump(CommandContext<FabricClientCommandSource> ctx) {
-        Minecraft mc = Minecraft.getInstance();
-        if (!DonutServer.isConnected(mc)) {
-            ctx.getSource().sendFeedback(Component.literal("DonutItems: join donutsmp.net first."));
-            return 0;
-        }
-        String text = ScreenDump.build(mc);
+        Minecraft mc = ctx.getSource().getClient();
+        String text = AhCapture.lastDump();
         if (text == null) {
-            ctx.getSource().sendFeedback(Component.literal("DonutItems: open /ah first, then run the command again."));
+            ctx.getSource().sendFeedback(Component.literal("DonutItems: no Auction screen has been seen yet. Open /ah (or your test chest), close it, then run this again."));
             return 0;
         }
         try {
             java.nio.file.Path file = ScreenDump.write(text);
             mc.keyboardHandler.setClipboard(text);
-            ctx.getSource().sendFeedback(Component.literal("DonutItems: dump copied to clipboard and saved to " + file));
+            ctx.getSource().sendFeedback(Component.literal("DonutItems: dump of the last Auction screen copied to the clipboard and saved to " + file));
             return 1;
         } catch (java.io.IOException e) {
             ctx.getSource().sendFeedback(Component.literal("DonutItems: could not write the dump file: " + e.getMessage()));
             return 0;
         }
+    }
+
+    /** Test mode only: pushes one fake listing through the uploader, to check that logging works without any screen. */
+    private static int selftest(CommandContext<FabricClientCommandSource> ctx) {
+        Config c = Config.get();
+        if (!c.devMode) {
+            ctx.getSource().sendFeedback(Component.literal("DonutItems: the self-test only runs in test mode (devMode=true in config.properties), because it would otherwise send a fake listing."));
+            return 0;
+        }
+        if (!c.share) {
+            ctx.getSource().sendFeedback(Component.literal("DonutItems: turn sharing ON first (/donutitems)."));
+            return 0;
+        }
+        Uploader.add(new dev.zevrogd.donutitems.core.Listing("minecraft:emerald", "Emerald (self-test)", "", 64, 64, 3200,
+                "SelfTest", 86400, 15));
+        ctx.getSource().sendFeedback(Component.literal("DonutItems: queued one fake listing. Within about 15 seconds config/donutitems/dryrun.log should get a line. Check /donutitems status."));
+        return 1;
     }
 }

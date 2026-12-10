@@ -68,7 +68,10 @@ jobs:
         working-directory: mod
         run: |
           set -o pipefail
+          BUILD_ID=""
+          case "$GITHUB_REF" in refs/tags/*) ;; *) BUILD_ID="b${GITHUB_SHA::7}" ;; esac
           gradle build --no-daemon --stacktrace \
+            -Pbuild_id="$BUILD_ID" \
             -Plegacy_loom='${{ matrix.legacy }}' \
             -Ploom_version='${{ matrix.loom }}' \
             -Pminecraft_version='${{ matrix.mc }}' \
