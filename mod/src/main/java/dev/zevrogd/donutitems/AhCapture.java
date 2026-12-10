@@ -51,7 +51,7 @@ final class AhCapture {
             List<String> lines = Compat.tooltip(mc, stack);
             LoreParser.Parsed parsed = LoreParser.parse(lines);
             if (parsed == null) continue; // navigation buttons and anything that is not a listing
-            Uploader.add(new Listing(item, lines.get(0), parsed.variant(), stack.getCount(),
+            Uploader.add(new Listing(item, lines.get(0), parsed.variant(), stack.getCount(), stack.getMaxStackSize(),
                     parsed.price(), parsed.seller(), parsed.ttlSeconds(), parsed.worth()));
         }
     }

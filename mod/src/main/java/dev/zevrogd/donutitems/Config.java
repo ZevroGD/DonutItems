@@ -26,6 +26,12 @@ final class Config {
 
     private Config() {}
 
+    /** Base URL of the read endpoints, derived from the ingest endpoint (".../v1/"). */
+    String apiBase() {
+        String e = endpoint;
+        return e.endsWith("/ingest") ? e.substring(0, e.length() - "ingest".length()) : "https://donutitems-api.parejekabs.workers.dev/v1/";
+    }
+
     static Config get() {
         return INSTANCE;
     }

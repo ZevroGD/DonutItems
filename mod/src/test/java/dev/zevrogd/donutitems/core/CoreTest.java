@@ -54,21 +54,44 @@ class CoreTest {
 
     @Test
     void keyMatchesTheServersIdea() {
-        var a = new Listing("minecraft:dirt", "Dirt", "", 64, 100, "Bob", 10, -1);
+        var a = new Listing("minecraft:dirt", "Dirt", "", 64, 64, 100, "Bob", 10, -1);
         var b = new Listing("minecraft:dirt", "Dirt", "", 64, 100, "BOB", 99, 5);
-        var c = new Listing("minecraft:dirt", "Dirt", "", 64, 101, "Bob", 10, -1);
+        var c = new Listing("minecraft:dirt", "Dirt", "", 64, 64, 101, "Bob", 10, -1);
         assertEquals(a.key(), b.key());
         assertNotEquals(a.key(), c.key());
     }
 
     @Test
     void jsonBatchIsValidAndEscaped() {
-        var l = new Listing("minecraft:dirt", "Di\"rt\n", "", 1, 5, "Bob", 60, -1);
+        var l = new Listing("minecraft:dirt", "Di\"rt\n", "", 1, 64, 5, "Bob", 60, -1);
         String json = Json.batch("0.2.0", "26.3", true, "Steve_1", List.of(l));
         assertTrue(json.startsWith("{\"v\":1,\"mod\":\"0.2.0\",\"mc\":\"26.3\",\"public\":true,\"name\":\"Steve_1\""));
         assertTrue(json.contains("\"name\":\"Di\\\"rt\\n\""));
         assertTrue(!json.contains("worth"));
+        assertTrue(json.contains("\"max\":64"));
         String anon = Json.batch("0.2.0", "26.3", false, "Steve_1", List.of(l));
         assertTrue(!anon.contains("Steve_1") && !anon.contains("public"));
+    }
+
+    @Test
+    void chartParsingAndSampling() {
+        String body = "{\"points\":[{\"at\":1000,\"price\":10,\"o\":10},{\"at\":3000,\"price\":30.5,\"n\":2}]}";
+        var pts = ChartMath.parse(body);
+        assertEquals(2, pts.size());
+        assertEquals(30.5, pts.get(1).price());
+        double[] cols = ChartMath.sampleColumns(pts, 3);
+        assertEquals(10, cols[0]);
+        assertEquals(20.25, cols[1]);
+        assertEquals(30.5, cols[2]);
+        assertEquals(0, ChartMath.parse(null).size());
+    }
+
+    @Test
+    void compactNumbers() {
+        assertEquals("1.25K", ChartMath.compact(1250));
+        assertEquals("3.2M", ChartMath.compact(3_200_000));
+        assertEquals("12.5", ChartMath.compact(12.5));
+        assertEquals("50", ChartMath.compact(50));
+        assertEquals("2B", ChartMath.compact(2e9));
     }
 }

@@ -40,6 +40,7 @@ public final class Json {
               .append(",\"name\":").append(quote(l.name()))
               .append(",\"variant\":").append(quote(l.variant()))
               .append(",\"count\":").append(l.count())
+              .append(",\"max\":").append(l.maxStack())
               .append(",\"price\":").append(l.price())
               .append(",\"seller\":").append(quote(l.seller()))
               .append(",\"ttl\":").append(l.ttlSeconds());

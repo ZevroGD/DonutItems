@@ -71,10 +71,21 @@ const NAME_RE = /^[A-Za-z0-9_]{3,16}$/;
 const TOKEN_RE = /^[0-9a-f]{64}$/;
 
 const SQL_UPSERT_LISTING = `
-INSERT INTO listings_seen (k, item, variant, name, count, price, unit, seller, worth, first_seen, last_seen, ends_at)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11)
+INSERT INTO listings_seen (k, item, variant, name, count, price, unit, seller, worth, first_seen, last_seen, ends_at, stack_max)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?12)
 ON CONFLICT(k) DO UPDATE SET last_seen = excluded.last_seen, ends_at = excluded.ends_at
 WHERE listings_seen.last_seen < excluded.last_seen - 600000`;
+// Stack class of a listing: one item, a full stack of its kind, or something in between.
+const CLASS_SQL = "(CASE WHEN count = 1 THEN 'single' WHEN stack_max > 1 AND count >= stack_max THEN 'full' ELSE 'bulk' END)";
+const STACK_CLASSES = new Set(["single", "full", "bulk"]);
+// ?1 = hour start in ms, ?2 = how many different players must have reported a listing for it to count.
+const STACK_ROLLUP_SQL = `
+INSERT OR REPLACE INTO stack_points (item, hour, cls, low, n)
+SELECT item, ?1 / 3600000, ${CLASS_SQL} AS cls, MIN(unit), COUNT(*)
+FROM listings_seen
+WHERE first_seen < ?1 + 3600000 AND last_seen >= ?1
+  AND (SELECT COUNT(*) FROM listing_reports r WHERE r.k = listings_seen.k) >= ?2
+GROUP BY item, cls`;
 const SQL_INSERT_REPORT = "INSERT OR IGNORE INTO listing_reports (k, id, at) VALUES (?1, ?2, ?3)";
 const SQL_UPSERT_CONTRIBUTOR = `
 INSERT INTO contributors (id, name, name_lc, public, first_seen, last_seen, last_batch, mc, mod_ver, reports_total)
@@ -218,6 +229,11 @@ async function history(env, url, origin) {
   const type = url.searchParams.get("type") || "ah";
   const hours = Math.min(720, Math.max(1, parseInt(url.searchParams.get("hours") || "24", 10) || 24));
   if (type !== "ah") return json({ item, type, hours, points: [], note: "Only auction house history is stored." }, 200, origin, "public, max-age=60");
+  const series = url.searchParams.get("series") || "api";
+  if (series !== "api") {
+    if (!STACK_CLASSES.has(series)) return json({ error: "series must be api, single, full or bulk" }, 400, origin);
+    return await stackHistory(env, item, series, hours, origin);
+  }
 
   const nowHour = Math.floor(Date.now() / HOUR_MS);
   const startHour = nowHour - hours + 1;
@@ -239,6 +255,27 @@ async function history(env, url, origin) {
     live.results[0] || null
   );
   return json({ item, type, hours, points, source: "worker" }, 200, origin, "public, max-age=60");
+}
+
+// Price history built from mod reports for one stack class. Only real data points, nothing carried forward,
+// because mod coverage is patchy and a flat line would pretend we know more than we do.
+async function stackHistory(env, item, cls, hours, origin) {
+  const now = Date.now();
+  const nowHour = Math.floor(now / HOUR_MS);
+  const minReporters = intVar(env.STACK_MIN_REPORTERS, 1);
+  const [rows, live] = await env.DB.batch([
+    env.DB.prepare("SELECT hour, low, n FROM stack_points WHERE item = ?1 AND cls = ?2 AND hour >= ?3 ORDER BY hour")
+      .bind(item, cls, nowHour - hours + 1),
+    env.DB.prepare(
+      `SELECT MIN(unit) AS low, COUNT(*) AS n FROM listings_seen WHERE item = ?1 AND ${CLASS_SQL} = ?2 ` +
+      "AND last_seen > ?3 AND (ends_at IS NULL OR ends_at > ?4) " +
+      "AND (SELECT COUNT(*) FROM listing_reports r WHERE r.k = listings_seen.k) >= ?5"
+    ).bind(item, cls, now - 3 * HOUR_MS, now, minReporters)
+  ]);
+  const points = rows.results.map((r) => ({ at: r.hour * HOUR_MS, price: r.low, n: r.n }));
+  const current = live.results[0];
+  if (current && current.low != null) points.push({ at: now, price: current.low, n: current.n });
+  return json({ item, type: "ah", hours, series: cls, points, source: "contributors" }, 200, origin, "public, max-age=60");
 }
 
 // Pure, so it can be tested on its own. `rows` are stored candles; gaps carry the previous close.
@@ -302,9 +339,11 @@ export function validateListing(x, now) {
   if (x.ttl != null && ttl == null) return null;
   const worth = x.worth == null ? null : intIn(x.worth, 0, 1e13);
   if (x.worth != null && worth == null) return null;
+  const stackMax = x.max == null ? 1 : intIn(x.max, 1, 99);
+  if (stackMax == null) return null;
   const variant = clean(x.variant, 200);
   return {
-    item, seller, count, price, worth, variant,
+    item, seller, count, price, worth, variant, stackMax,
     name: clean(x.name, 80),
     unit: price / count,
     endsAt: ttl == null ? null : now + ttl * 1000,
@@ -398,7 +437,7 @@ async function ingest(request, env) {
   // Phase 1: listings and "who saw it". New (listing, contributor) pairs are what the leaderboard counts.
   const statements = [];
   for (const l of listings) {
-    statements.push(env.DB.prepare(SQL_UPSERT_LISTING).bind(l.k, l.item, l.variant, l.name, l.count, l.price, l.unit, l.seller, l.worth, now, l.endsAt));
+    statements.push(env.DB.prepare(SQL_UPSERT_LISTING).bind(l.k, l.item, l.variant, l.name, l.count, l.price, l.unit, l.seller, l.worth, now, l.endsAt, l.stackMax));
     statements.push(env.DB.prepare(SQL_INSERT_REPORT).bind(l.k, id, now));
   }
   let fresh = 0;
@@ -468,8 +507,15 @@ async function seen(env, url, origin) {
     "FROM listings_seen l WHERE l.item = ?1 AND l.last_seen > ?2 AND (l.ends_at IS NULL OR l.ends_at > ?3) " +
     "ORDER BY l.unit ASC LIMIT ?4"
   ).bind(item, now - 3 * HOUR_MS, now, limit).all();
+  const summary = await env.DB.prepare(
+    `SELECT ${CLASS_SQL} AS cls, MIN(unit) AS low, COUNT(*) AS n FROM listings_seen ` +
+    "WHERE item = ?1 AND last_seen > ?2 AND (ends_at IS NULL OR ends_at > ?3) GROUP BY cls"
+  ).bind(item, now - 3 * HOUR_MS, now).all();
+  const classes = {};
+  for (const row of summary.results) classes[row.cls] = { low: row.low, n: row.n };
   return json({
     item,
+    classes,
     listings: rows.results.map((r) => ({
       name: r.name, variant: r.variant, count: r.count, price: r.price, unit_price: r.unit,
       seller: r.seller, reporters: r.reporters, seen_at: r.last_seen
@@ -607,11 +653,16 @@ async function rollup(env, now) {
     await env.DB.prepare(ROLLUP_SQL).bind(hr * HOUR_MS).run();
   }
   await setMeta(env, "last_rollup_hour", currentHour - 1, now);
+  const minReporters = intVar(env.STACK_MIN_REPORTERS, 1);
+  for (let hr = Math.max(from, currentHour - 2); hr < currentHour; hr++) {
+    await env.DB.prepare(STACK_ROLLUP_SQL).bind(hr * HOUR_MS, minReporters).run();
+  }
   const seenCutoff = now - 3 * HOUR_MS;
   await env.DB.batch([
     env.DB.prepare("DELETE FROM listings_seen WHERE last_seen < ?1").bind(seenCutoff),
     env.DB.prepare("DELETE FROM listing_reports WHERE at < ?1").bind(seenCutoff),
     env.DB.prepare("DELETE FROM contrib_daily WHERE day < ?1").bind(Math.floor(now / DAY_MS) - 90),
+    env.DB.prepare("DELETE FROM stack_points WHERE hour < ?1").bind(Math.floor(now / HOUR_MS) - intVar(env.RETENTION_DAYS, 30) * 24),
     env.DB.prepare("DELETE FROM app_meta WHERE key LIKE 'ingest_writes_%' AND key < ?1").bind("ingest_writes_" + (Math.floor(now / DAY_MS) - 2))
   ]);
   return `rolled up hours ${from}..${currentHour - 1}`;

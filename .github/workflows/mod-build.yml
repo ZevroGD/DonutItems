@@ -90,6 +90,31 @@ jobs:
             echo '```'
           } > comment.md
           gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/comments" -F body=@comment.md > /dev/null
+      - name: Inspect rendering API on failure
+        if: failure() && matrix.legacy == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          MC=""
+          for J in $(find ~/.gradle/caches/fabric-loom -name '*.jar' 2>/dev/null); do
+            if unzip -l "$J" 2>/dev/null | grep -q 'net/minecraft/client/Minecraft.class'; then MC="$J"; break; fi
+          done
+          {
+            echo "Rendering API for ${{ matrix.mc }}"
+            echo '--- Screen render/extract members'
+            javap -p -cp "$MC" net.minecraft.client.gui.screens.Screen | grep -i -E 'render|extract' | head -n 12
+            echo '--- classes net/minecraft/client/gui/Gui*'
+            unzip -l "$MC" | awk '{print $4}' | grep -E '^net/minecraft/client/gui/Gui[A-Za-z]*\.class$' | head -n 12
+            for C in GuiGraphicsExtractor GuiGraphics; do
+              if unzip -l "$MC" | grep -q "net/minecraft/client/gui/$C.class"; then
+                echo "--- $C fill/drawString"
+                javap -p -cp "$MC" net.minecraft.client.gui.$C | grep -E ' (fill|drawString|text)\(' | head -n 12
+              fi
+            done
+          } > inspect.txt 2>&1
+          { echo '```'; cut -c1-260 inspect.txt | head -n 70; echo '```'; } > comment2.md
+          gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/comments" -F body=@comment2.md > /dev/null
       - name: Upload jar
         uses: actions/upload-artifact@v4
         with:

@@ -124,3 +124,48 @@ test("helpers still behave", () => {
   const pts = buildPoints(4, [{ hour: 10, o: 5, h: 9, l: 5, c: 8, n: 3 }], 9, 11, null);
   assert.deepEqual(pts.map((p) => p.price), [4, 8, 8]);
 });
+
+test("emerald case: a cheap single item no longer drags the full-stack price down", async () => {
+  const db = makeDb();
+  const e = env(db);
+  const H = 3600000;
+  const hourStart = (Math.floor(Date.now() / H) - 1) * H;      // last full hour
+  const t = hourStart + 600000;
+  const row = (k, count, price, seller) => db.raw.prepare(
+    "INSERT INTO listings_seen (k,item,variant,name,count,price,unit,seller,worth,first_seen,last_seen,ends_at,stack_max) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)"
+  ).run(k, "minecraft:emerald", "", "Emerald", count, price, price / count, seller, null, t, t + 1200000, null, 64);
+  row("k1", 1, 40, "cheapo");          // 1 emerald at 40 each: the dip
+  row("k2", 64, 3200, "stacker");      // full stack at 50 each
+  row("k3", 10, 450, "midsize");       // bulk at 45 each
+  for (const k of ["k1", "k2", "k3"]) db.raw.prepare("INSERT INTO listing_reports (k,id,at) VALUES (?,?,?)").run(k, "someone", t);
+
+  globalThis.fetch = async () => { throw new Error("offline in tests"); };
+  let pending;
+  await worker.scheduled({ scheduledTime: hourStart + H + 120000 }, e, { waitUntil: (p) => { pending = p; } });
+  await pending;
+
+  const points = Object.fromEntries(db.raw.prepare("SELECT cls, low, n FROM stack_points WHERE item = 'minecraft:emerald'").all().map((r) => [r.cls, r]));
+  assert.equal(points.single.low, 40);
+  assert.equal(points.full.low, 50);
+  assert.equal(points.bulk.low, 45);
+
+  const res = await worker.fetch(new Request("https://x.test/v1/history?item=minecraft:emerald&series=full&hours=6"), e);
+  const data = await res.json();
+  assert.equal(data.series, "full");
+  assert.equal(data.points[0].price, 50);
+  assert.ok(!data.points.some((p) => p.price === 40), "single-item price must not leak into the full-stack series");
+
+  const bad = await worker.fetch(new Request("https://x.test/v1/history?item=minecraft:emerald&series=nope"), e);
+  assert.equal(bad.status, 400);
+
+  const seenRes = await (await worker.fetch(new Request("https://x.test/v1/seen?item=minecraft:emerald"), e)).json();
+  assert.deepEqual(Object.keys(seenRes.classes).sort(), ["bulk", "full", "single"]);
+});
+
+test("ingest accepts and stores the max stack size", async () => {
+  const db = makeDb();
+  const body = (max) => ingestRequest(TOKEN_A, [good({ item: "minecraft:emerald", count: 64, price: 3200, max })]);
+  assert.equal((await worker.fetch(body(64), env(db))).status, 200);
+  assert.equal(db.raw.prepare("SELECT stack_max FROM listings_seen").get().stack_max, 64);
+  assert.equal((await worker.fetch(body(500), env(makeDb()))).status, 422);
+});
