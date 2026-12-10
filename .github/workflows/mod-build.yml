@@ -3,6 +3,7 @@ on:
   push:
     branches: [mod]
     paths: ['mod/**', '.github/workflows/mod-build.yml']
+    tags: ['mod-v*']
   workflow_dispatch:
 permissions:
   contents: write
@@ -96,3 +97,28 @@ jobs:
           path: |
             mod/build/libs/*.jar
             !mod/build/libs/*-sources.jar
+
+  release:
+    # Only runs for a tag like mod-v0.2.0, after every version built (and passed its tests).
+    if: startsWith(github.ref, 'refs/tags/mod-v')
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: jars
+          pattern: donutitems-*
+          merge-multiple: true
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<'NOTES'
+          Pick the jar that matches your Minecraft version (26.1.x players use the 26.1.2 jar).
+          Needs Fabric Loader and Fabric API.
+
+          Sharing is OFF until you turn it on with `/donutitems`. `/donutitems privacy` lists exactly what is sent.
+          The mod only reads the Auction House screen you open. It never clicks, pages or types for you.
+          NOTES
+          gh release create "$GITHUB_REF_NAME" jars/*.jar --repo "$GITHUB_REPOSITORY" \
+            --title "DonutItems mod ${GITHUB_REF_NAME#mod-v}" --notes-file notes.md

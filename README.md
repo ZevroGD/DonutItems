@@ -63,3 +63,16 @@ After deploying the Worker and running the SQL:
 - Open `https://donutitems-api.parejekabs.workers.dev/api/test`. It should return `"stored":true` and `"value":"D1 read/write verified"`.
 
 The initial Worker exposes only health and fixed diagnostic endpoints. It does not yet collect Donut API market data or receive the website's API keys. Those will be added in a later backend milestone.
+
+
+## Backend and mod
+
+- `backend/` is the Cloudflare Worker (D1 database). A cron run pulls the Donut API every few minutes, stores the raw
+  snapshot, and builds hourly candles that are kept for 30 days. The site reads `/v1/ah/items`, `/v1/orders`,
+  `/v1/status` and `/v1/history` from it, so visitors never need an API key. Deploys run from GitHub Actions
+  (`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repo secrets; the Donut API key is a Worker secret named `DONUT_API_KEY`).
+- `mod/` is the Fabric client mod (1.21.11, 26.1.x, 26.2, 26.3). It reads the Auction House screen the player opens and
+  shares the listings with `POST /v1/ingest`. It is off until the player turns it on, never clicks or pages anything,
+  and only runs on `donutsmp.net`. Mod data is stored separately (`/v1/seen`) and never replaces the collector's prices.
+- Tests: `node --test backend/test/worker.test.mjs` for the Worker, JUnit for the mod's parser (run by CI).
+- Releases: push a tag like `mod-v0.2.0` and CI attaches the built jars to a GitHub release.
