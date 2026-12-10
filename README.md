@@ -76,3 +76,14 @@ The initial Worker exposes only health and fixed diagnostic endpoints. It does n
   and only runs on `donutsmp.net`. Mod data is stored separately (`/v1/seen`) and never replaces the collector's prices.
 - Tests: `node --test backend/test/worker.test.mjs` for the Worker, JUnit for the mod's parser (run by CI).
 - Releases: push a tag like `mod-v0.2.0` and CI attaches the built jars to a GitHub release.
+
+### Testing the mod without DonutSMP
+
+1. Install Fabric Loader, Fabric API and the mod jar, start the game once, then quit.
+2. In `config/donutitems/config.properties` set `devMode=true`. In this mode nothing is ever sent anywhere.
+3. Start a singleplayer creative world and run `/donutitems`, then turn sharing ON.
+4. Rename a chest to `AUCTION PAGE 1` in an anvil and place it. Fill it with test items, for example
+   `/give @s minecraft:emerald[lore=["Price: $3.2K","Seller: Tester","Time Left: 23h 56m 23s","Worth: $15"]] 64`.
+5. Close and reopen the chest. After a few seconds `/donutitems status` reports what was captured and
+   `config/donutitems/dryrun.log` holds the exact JSON that would have been sent.
+6. `/donutitems chart emerald` works in any world and shows real price history from the Worker.

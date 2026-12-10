@@ -29,7 +29,7 @@ final class AhCapture {
             lastSignature = "";
             return;
         }
-        if (!DonutServer.isConnected(mc)) return;
+        if (!DonutServer.isConnected(mc) && !Config.get().devMode) return;
         if (!screen.getTitle().getString().toUpperCase(Locale.ROOT).contains("AUCTION")) return;
 
         AbstractContainerMenu menu = containerScreen.getMenu();

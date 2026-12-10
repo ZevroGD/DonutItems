@@ -2,10 +2,14 @@ package dev.zevrogd.donutitems;
 
 import dev.zevrogd.donutitems.core.Json;
 import dev.zevrogd.donutitems.core.Listing;
+import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
@@ -88,6 +92,16 @@ final class Uploader {
             String name = config.publicName ? Compat.playerName(Minecraft.getInstance()) : null;
             String body = Json.batch(mod, mc, config.publicName, name, batch);
 
+            if (config.devMode) {
+                // Test mode: show exactly what would be sent, and send nothing.
+                writeDryRun(body);
+                markSent(keys, now);
+                sentTotal += batch.size();
+                nextAllowed = now + 5_000L;
+                status = "TEST MODE: wrote " + batch.size() + " listings to dryrun.log, nothing sent";
+                return;
+            }
+
             HttpRequest request = HttpRequest.newBuilder(URI.create(config.endpoint))
                     .timeout(Duration.ofSeconds(20))
                     .header("content-type", "application/json")
@@ -101,6 +115,13 @@ final class Uploader {
             nextAllowed = System.currentTimeMillis() + 120_000L;
             status = "network problem, retrying later";
         }
+    }
+
+    private static void writeDryRun(String body) throws IOException {
+        Path dir = FabricLoader.getInstance().getConfigDir().resolve("donutitems");
+        Files.createDirectories(dir);
+        Files.writeString(dir.resolve("dryrun.log"), body + System.lineSeparator(),
+                StandardOpenOption.CREATE, StandardOpenOption.APPEND);
     }
 
     private static void handle(int code, String body, List<String> keys, int count) {

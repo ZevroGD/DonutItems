@@ -77,6 +77,7 @@ public final class DonutItemsClient implements ClientModInitializer {
         Minecraft mc = ctx.getSource().getClient();
         ctx.getSource().sendFeedback(Component.literal("DonutItems: " + (DonutServer.isConnected(mc) ? "on DonutSMP" : "not on DonutSMP")
                 + " | sharing " + (c.share ? "ON" : "OFF") + " | leaderboard name " + (c.publicName ? "ON" : "OFF")));
+        if (c.devMode) ctx.getSource().sendFeedback(Component.literal("DonutItems: TEST MODE is on (devMode in config.properties). Listings go to dryrun.log and nothing is sent."));
         ctx.getSource().sendFeedback(Component.literal("DonutItems: " + Uploader.status()));
         return 1;
     }

@@ -21,6 +21,12 @@ final class Config {
     /** Show the player's name on the public leaderboard. Off by default. */
     volatile boolean publicName = false;
     /** Random per-install id. Only its hash is stored by the server. */
+    /**
+     * Developer testing, set by hand in config.properties and read at startup only.
+     * Treats any chest titled AUCTION as the Auction House and writes what would be sent to dryrun.log.
+     * In this mode NOTHING is ever sent over the network.
+     */
+    volatile boolean devMode = false;
     volatile String token = "";
     volatile String endpoint = DEFAULT_ENDPOINT;
 
@@ -53,6 +59,7 @@ final class Config {
         }
         c.share = Boolean.parseBoolean(p.getProperty("share", "false"));
         c.decided = Boolean.parseBoolean(p.getProperty("decided", "false"));
+        c.devMode = Boolean.parseBoolean(p.getProperty("devMode", "false"));
         c.publicName = Boolean.parseBoolean(p.getProperty("publicName", "false"));
         String endpoint = p.getProperty("endpoint", DEFAULT_ENDPOINT).trim();
         c.endpoint = endpoint.startsWith("https://") ? endpoint : DEFAULT_ENDPOINT;
@@ -66,6 +73,7 @@ final class Config {
         p.setProperty("share", Boolean.toString(share));
         p.setProperty("decided", Boolean.toString(decided));
         p.setProperty("publicName", Boolean.toString(publicName));
+        p.setProperty("devMode", Boolean.toString(devMode));
         p.setProperty("token", token);
         p.setProperty("endpoint", endpoint);
         try {
