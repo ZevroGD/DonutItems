@@ -244,7 +244,7 @@ button:disabled{cursor:not-allowed;opacity:.55}
 .nav:focus-visible,.sort-menu button:focus-visible,.ranges button:focus-visible{outline:2px solid var(--green);outline-offset:2px}
 @media(max-width:700px){
  .sidebar{padding:7px 8px 8px;background:#131912;border-bottom:1px solid var(--line)}
- .sidebar nav{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:2px;overflow:visible}
+ .sidebar nav{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;overflow:visible}
  .nav{height:51px;min-width:0;padding:5px 1px 4px;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:3px;border-radius:8px;font-size:0}
  .nav>svg{width:16px;height:16px;flex:0 0 16px}
  .nav span{display:block;margin:0;font-size:8px;line-height:1.1;font-weight:600;letter-spacing:0;white-space:nowrap}
