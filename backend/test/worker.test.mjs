@@ -169,3 +169,51 @@ test("ingest accepts and stores the max stack size", async () => {
   assert.equal(db.raw.prepare("SELECT stack_max FROM listings_seen").get().stack_max, 64);
   assert.equal((await worker.fetch(body(500), env(makeDb()))).status, 422);
 });
+
+test("passthrough: caches, whitelists parameters, keeps its own budget, falls back to stale", async () => {
+  const db = makeDb();
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), auth: init && init.headers && init.headers.authorization });
+    return new Response(JSON.stringify({ listings: [{ count: 1, price: 5, unit_price: 5 }], snapshot: { at: 1 } }), { status: 200 });
+  };
+  const e = env(db, { DONUT_API_KEY: "dk_test", PROXY_HOURLY_BUDGET: "2" });
+  const get = (path) => worker.fetch(new Request("https://x.test" + path), e);
+
+  let res = await get("/v1/ah?item=minecraft:emerald&limit=45&evil=1");
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("x-cache"), "miss");
+  assert.equal(calls[0].url, "https://api.donutapi.app/v1/ah?item=minecraft%3Aemerald&limit=45", "unknown parameters must be dropped");
+  assert.equal(calls[0].auth, "Bearer dk_test");
+
+  res = await get("/v1/ah?item=minecraft:emerald&limit=45");
+  assert.equal(res.headers.get("x-cache"), "hit");
+  assert.equal(calls.length, 1, "second request is served from the cache");
+
+  assert.equal((await get("/v1/ah?item=other_item")).headers.get("x-cache"), "miss");
+  assert.equal(calls.length, 2);
+
+  res = await get("/v1/ah?item=third_item");          // hourly budget (2) used up, nothing cached for it
+  assert.equal(res.status, 503);
+  assert.equal(calls.length, 2, "no upstream call once the budget is gone");
+
+  db.raw.prepare("UPDATE proxy_cache SET at = at - 99999999").run();
+  res = await get("/v1/ah?item=minecraft:emerald&limit=45");   // expired copy still beats an error
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("x-cache"), "stale");
+
+  assert.equal((await get("/v1/ah?item=Bad%20Item!")).status, 400);
+  assert.equal((await get("/v1/ah")).status, 400);
+  assert.equal((await get("/v1/chat?after=a%20b")).status, 400);
+});
+
+test("passthrough: chat and server history parameters are clamped", async () => {
+  const db = makeDb();
+  const urls = [];
+  globalThis.fetch = async (url) => { urls.push(String(url)); return new Response("{}", { status: 200 }); };
+  const e = env(db, { PROXY_HOURLY_BUDGET: "10" });
+  await worker.fetch(new Request("https://x.test/v1/chat?limit=999&q=hello&after=abc-1&junk=x"), e);
+  await worker.fetch(new Request("https://x.test/v1/status/history?hours=99999"), e);
+  assert.equal(urls[0], "https://api.donutapi.app/v1/chat?limit=100&q=hello&after=abc-1");
+  assert.equal(urls[1], "https://api.donutapi.app/v1/status/history?hours=720");
+});

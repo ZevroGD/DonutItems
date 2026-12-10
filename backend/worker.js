@@ -140,7 +140,7 @@ export default {
           return json({
             name: "DonutItems API",
             status: "online",
-            endpoints: ["/api/health", "/v1/ah/items", "/v1/orders", "/v1/status", "/v1/history", "/v1/contributors", "/v1/seen", "POST /v1/ingest"]
+            endpoints: ["/api/health", "/v1/ah/items", "/v1/ah", "/v1/chat", "/v1/status/history", "/v1/orders", "/v1/status", "/v1/history", "/v1/contributors", "/v1/seen", "POST /v1/ingest"]
           }, 200, origin);
         case "/api/health":
           return await health(env, origin);
@@ -152,6 +152,10 @@ export default {
           return await storedStatus(env, origin);
         case "/v1/history":
           return await history(env, url, origin);
+        case "/v1/ah":
+        case "/v1/status/history":
+        case "/v1/chat":
+          return await proxy(env, url, origin);
         case "/v1/contributors":
           return await contributors(env, url, origin);
         case "/v1/seen":
@@ -524,6 +528,82 @@ async function seen(env, url, origin) {
   }, 200, origin, "public, max-age=30");
 }
 
+// ---- cached passthrough ---------------------------------------------------------------------------
+// Only a fixed list of routes and parameters is forwarded, so nobody can use the Worker to reach anything else.
+const PROXY_ROUTES = {
+  "/v1/ah": { upstream: "/ah", ttl: 600, params: (q) => {
+    const item = clean(q.get("item") || "", 80);
+    if (!/^[a-z0-9_.:\/-]{1,80}$/.test(item)) return null;
+    return new URLSearchParams({ item, limit: String(clampInt(q.get("limit"), 1, 100, 45)) });
+  } },
+  "/v1/status/history": { upstream: "/status/history", ttl: 1800, params: (q) =>
+    new URLSearchParams({ hours: String(clampInt(q.get("hours"), 1, 720, 24)) }) },
+  "/v1/chat": { upstream: "/chat", ttl: 120, params: (q) => {
+    const out = new URLSearchParams({ limit: String(clampInt(q.get("limit"), 1, 100, 50)) });
+    const search = clean(q.get("q") || "", 60);
+    if (search) out.set("q", search);
+    const after = q.get("after");
+    if (after) {
+      if (!/^[A-Za-z0-9_-]{1,40}$/.test(after)) return null;
+      out.set("after", after);
+    }
+    return out;
+  } }
+};
+
+function clampInt(value, min, max, fallback) {
+  const n = parseInt(value, 10);
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+}
+
+async function proxy(env, url, origin) {
+  const route = PROXY_ROUTES[url.pathname];
+  const params = route && route.params(url.searchParams);
+  if (!params) return json({ error: "Invalid request" }, 400, origin);
+
+  const key = url.pathname + "?" + params.toString();
+  const now = Date.now();
+  const cached = await env.DB.prepare("SELECT at, body FROM proxy_cache WHERE k = ?1").bind(key).first();
+  if (cached && now - cached.at < route.ttl * 1000) {
+    return rawJson(cached.body, origin, { "x-cache": "hit", "x-cached-at": String(cached.at) });
+  }
+
+  // Anything that stops a fresh fetch falls back to the older copy if there is one.
+  const fallback = (status, message, retry) => cached
+    ? rawJson(cached.body, origin, { "x-cache": "stale", "x-cached-at": String(cached.at) })
+    : json({ error: message, retry_after: retry }, status, origin);
+
+  const budgetKey = "proxy_" + Math.floor(now / HOUR_MS);
+  const [budgetRow, skip] = await Promise.all([
+    env.DB.prepare("SELECT value FROM app_meta WHERE key = ?1").bind(budgetKey).first(),
+    quotaGate(env, now, intVar(env.PROXY_QUOTA_FLOOR, 2000))
+  ]);
+  if (skip) return fallback(503, "Data is being refreshed. Please try again in a few minutes.", 300);
+  if ((Number(budgetRow && budgetRow.value) || 0) >= intVar(env.PROXY_HOURLY_BUDGET, 12)) {
+    return fallback(503, "Busy right now. Please try again in a few minutes.", 300);
+  }
+  await env.DB.prepare(SQL_BUMP_BUDGET).bind(budgetKey, "1", new Date(now).toISOString()).run();
+
+  let res;
+  try {
+    res = await fetch(DONUT + route.upstream + "?" + params.toString(), { headers: donutHeaders(env), signal: AbortSignal.timeout(20000) });
+  } catch {
+    return fallback(502, "The data source is not answering right now.", 60);
+  }
+  await recordQuota(env, res.headers, now);
+  if (res.status === 429) {
+    const wait = Number(res.headers.get("retry-after")) || 120;
+    await setMeta(env, "backoff_until", now + wait * 1000, now);
+    return fallback(503, "Data is being refreshed. Please try again in a few minutes.", wait);
+  }
+  if (!res.ok) return fallback(502, "The data source is not answering right now.", 60);
+
+  const body = await res.text();
+  if (body.length > 600000 || body.charCodeAt(0) !== 123) return fallback(502, "Unexpected answer from the data source.", 60);
+  await env.DB.prepare("INSERT OR REPLACE INTO proxy_cache (k, at, body) VALUES (?1, ?2, ?3)").bind(key, now, body).run();
+  return rawJson(body, origin, { "x-cache": "miss", "x-cached-at": String(now) });
+}
+
 // ---- cron ---------------------------------------------------------------------------------------
 
 async function runCron(env, scheduledTime) {
@@ -571,7 +651,7 @@ async function setMeta(env, key, value, now) {
 }
 
 // Returns a reason to skip this pull, or null when it is fine to go ahead.
-async function quotaGate(env, now) {
+async function quotaGate(env, now, extraFloor = 0) {
   const rows = await env.DB.prepare("SELECT key, value FROM app_meta WHERE key IN ('backoff_until', 'quota')").all();
   const meta = Object.fromEntries(rows.results.map((r) => [r.key, r.value]));
   if (meta.backoff_until && Number(meta.backoff_until) > now) return "backing off after a rate limit";
@@ -579,7 +659,7 @@ async function quotaGate(env, now) {
     try {
       const quota = JSON.parse(meta.quota);
       const reserve = intVar(env.QUOTA_RESERVE, 300);
-      if (quota.month != null && quota.month <= reserve) return `monthly quota nearly used up (${quota.month} left)`;
+      if (quota.month != null && quota.month <= reserve + extraFloor) return `monthly quota nearly used up (${quota.month} left)`;
     } catch { /* ignore a broken quota row */ }
   }
   return null;
@@ -663,7 +743,8 @@ async function rollup(env, now) {
     env.DB.prepare("DELETE FROM listing_reports WHERE at < ?1").bind(seenCutoff),
     env.DB.prepare("DELETE FROM contrib_daily WHERE day < ?1").bind(Math.floor(now / DAY_MS) - 90),
     env.DB.prepare("DELETE FROM stack_points WHERE hour < ?1").bind(Math.floor(now / HOUR_MS) - intVar(env.RETENTION_DAYS, 30) * 24),
-    env.DB.prepare("DELETE FROM app_meta WHERE key LIKE 'ingest_writes_%' AND key < ?1").bind("ingest_writes_" + (Math.floor(now / DAY_MS) - 2))
+    env.DB.prepare("DELETE FROM app_meta WHERE key LIKE 'ingest_writes_%' AND key < ?1").bind("ingest_writes_" + (Math.floor(now / DAY_MS) - 2)),
+    env.DB.prepare("DELETE FROM app_meta WHERE key LIKE 'proxy_%' AND key < ?1").bind("proxy_" + (Math.floor(now / HOUR_MS) - 72))
   ]);
   return `rolled up hours ${from}..${currentHour - 1}`;
 }
@@ -677,7 +758,8 @@ async function cleanup(env, now) {
   await env.DB.batch([
     env.DB.prepare("DELETE FROM raw_ah WHERE at < ?1").bind(rawCutoff),
     env.DB.prepare("DELETE FROM raw_orders WHERE at < ?1").bind(rawCutoff),
-    env.DB.prepare("DELETE FROM candles WHERE hour < ?1").bind(candleCutoff)
+    env.DB.prepare("DELETE FROM candles WHERE hour < ?1").bind(candleCutoff),
+    env.DB.prepare("DELETE FROM proxy_cache WHERE at < ?1").bind(now - 2 * DAY_MS)
   ]);
   await setMeta(env, "last_cleanup_day", day, now);
   return "cleanup done";
