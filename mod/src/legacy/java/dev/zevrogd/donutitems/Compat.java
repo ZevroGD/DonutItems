@@ -36,7 +36,7 @@ final class Compat {
     }
 
     static void chat(Minecraft mc, Component message) {
-        if (mc.player != null) mc.player.sendSystemMessage(message);
+        if (mc.player != null) mc.player.displayClientMessage(message, false);
     }
 
     static String playerName(Minecraft mc) {
