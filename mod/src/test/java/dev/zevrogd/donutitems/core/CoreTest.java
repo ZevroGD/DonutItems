@@ -55,7 +55,7 @@ class CoreTest {
     @Test
     void keyMatchesTheServersIdea() {
         var a = new Listing("minecraft:dirt", "Dirt", "", 64, 64, 100, "Bob", 10, -1);
-        var b = new Listing("minecraft:dirt", "Dirt", "", 64, 100, "BOB", 99, 5);
+        var b = new Listing("minecraft:dirt", "Dirt", "", 64, 64, 100, "BOB", 99, 5);
         var c = new Listing("minecraft:dirt", "Dirt", "", 64, 64, 101, "Bob", 10, -1);
         assertEquals(a.key(), b.key());
         assertNotEquals(a.key(), c.key());
