@@ -38,9 +38,9 @@ class CoreTest {
     void durationsAndEdgeCases() {
         assertEquals(86400 + 3600 + 60 + 1, LoreParser.parseDuration("1d 1h 1m 1s"));
         assertEquals(-1, LoreParser.parseDuration("soon"));
-        assertNull(LoreParser.parse(List.of("Dirt", "Price: $5", "Time Left: 1h")), "no seller");
+        assertEquals("", LoreParser.parse(List.of("Dirt", "Price: $5", "Time Left: 1h")).seller(), "seller is optional now");
         assertNull(LoreParser.parse(List.of("Dirt", "Seller: a", "Time Left: 1h")), "no price");
-        assertNull(LoreParser.parse(List.of("Dirt", "Price: $5", "Seller: a")), "no time left");
+        assertEquals(-1, LoreParser.parse(List.of("Dirt", "Price: $5", "Seller: a")).ttlSeconds(), "time left is optional now");
         assertNull(LoreParser.parse(List.of("Dirt")));
         assertNull(LoreParser.parse(null));
     }
