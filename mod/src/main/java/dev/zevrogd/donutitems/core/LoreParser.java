@@ -8,7 +8,12 @@ import java.util.regex.Pattern;
 
 /**
  * Reads an Auction House tooltip (as plain text lines, first line = item name).
- * Format seen on DonutSMP:
+ * Two formats have been seen on DonutSMP. A newer, minimal one shows only the price:
+ * <pre>
+ * Pale Oak Sign
+ * $ 7.7K
+ * </pre>
+ * An older one (February data) also had labels, a seller and a time left:
  * <pre>
  * Chainmail Boots
  * Price: $100
@@ -23,11 +28,13 @@ public final class LoreParser {
 
     private static final Pattern MONEY = Pattern.compile("^(\\d+(?:\\.\\d+)?)([kmbt]?)$", Pattern.CASE_INSENSITIVE);
     private static final Pattern DURATION = Pattern.compile("(\\d+)\\s*([dhms])", Pattern.CASE_INSENSITIVE);
+    /** A line that is just a price, like "$ 7.7K" or "$1,234". */
+    private static final Pattern BARE_PRICE = Pattern.compile("^\\$\\s*\\d.*");
     private static final Pattern FORMAT_CODES = Pattern.compile("\u00a7.");
 
     private LoreParser() {}
 
-    /** Returns null unless price, seller and time left are all present. */
+    /** Returns null unless a price is present. Seller ("") and time left (-1) are optional. */
     public static Parsed parse(List<String> lines) {
         if (lines == null || lines.size() < 2) return null;
         long price = -1;
@@ -48,11 +55,14 @@ public final class LoreParser {
                 ttl = parseDuration(line.substring(10));
             } else if (lower.startsWith("worth:")) {
                 worth = parseMoney(line.substring(6));
+            } else if (price <= 0 && BARE_PRICE.matcher(line).matches() && parseMoney(line) > 0) {
+                price = parseMoney(line);
             } else {
                 rest.add(line);
             }
         }
-        if (price <= 0 || seller == null || seller.isEmpty() || ttl < 0) return null;
+        if (price <= 0) return null;
+        if (seller == null) seller = "";
 
         String variant = String.join(" | ", rest);
         if (variant.length() > 200) variant = variant.substring(0, 200);

@@ -7,11 +7,14 @@ import java.util.Locale;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.core.component.DataComponentType;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.CustomData;
 
 /**
  * Reads the Auction House screen when the player opens it. Purely passive: it never clicks, pages or
@@ -60,9 +63,14 @@ final class AhCapture {
 
         AbstractContainerMenu menu = containerScreen.getMenu();
         int filled = 0;
+        int containerSlots = 0;
         for (Slot slot : menu.slots) {
-            if (!(slot.container instanceof Inventory) && !slot.getItem().isEmpty()) filled++;
+            if (slot.container instanceof Inventory) continue;
+            containerSlots++;
+            if (!slot.getItem().isEmpty()) filled++;
         }
+        // The real Auction House is 6 rows: five rows of listings and a bottom row of buttons. Skip the buttons.
+        int listingSlots = containerSlots == 54 ? 45 : containerSlots;
         String signature = menu.containerId + ":" + menu.getStateId() + ":" + filled;
         if (signature.equals(lastSignature)) return;
         lastSignature = signature;
@@ -80,6 +88,7 @@ final class AhCapture {
             if (slot.container instanceof Inventory) continue;
             ItemStack stack = slot.getItem();
             if (stack.isEmpty()) continue;
+            boolean isListingSlot = slot.index < listingSlots;
 
             String item = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
             List<String> lines = Compat.tooltip(mc, stack);
@@ -88,14 +97,25 @@ final class AhCapture {
             dump.append("\n--- slot ").append(slot.index).append(" ---\n");
             dump.append("item: ").append(item).append(" x").append(stack.getCount()).append(" (max stack ").append(stack.getMaxStackSize()).append(")\n");
             for (int i = 0; i < lines.size(); i++) dump.append("line[").append(i).append("]: ").append(lines.get(i)).append('\n');
+            CustomData custom = stack.get(DataComponents.CUSTOM_DATA);
+            if (custom != null) dump.append("custom_data: ").append(custom).append('\n');
+            StringBuilder types = new StringBuilder();
+            for (DataComponentType<?> type : stack.getComponents().keySet()) types.append(type).append(' ');
+            dump.append("components: ").append(types.toString().trim()).append('\n');
+            if (!isListingSlot) {
+                dump.append("=> bottom button row, ignored\n");
+                continue;
+            }
             if (parsed == null) {
                 dump.append("=> not recognised as a listing\n");
                 if (sample == null) sample = String.join(" / ", lines.subList(0, Math.min(lines.size(), 6)));
                 continue;
             }
             recognised++;
-            dump.append("=> listing: price ").append(parsed.price()).append(", seller ").append(parsed.seller())
-                    .append(", time left ").append(parsed.ttlSeconds()).append("s, worth ").append(parsed.worth()).append('\n');
+            dump.append("=> listing: price ").append(parsed.price())
+                    .append(parsed.seller().isEmpty() ? ", seller not shown" : ", seller " + parsed.seller())
+                    .append(parsed.ttlSeconds() < 0 ? ", time left not shown" : ", time left " + parsed.ttlSeconds() + "s")
+                    .append(parsed.worth() < 0 ? "" : ", worth " + parsed.worth()).append('\n');
 
             if (config.share && !item.endsWith("shulker_box")) {
                 Uploader.add(new Listing(item, lines.get(0), parsed.variant(), stack.getCount(), stack.getMaxStackSize(),

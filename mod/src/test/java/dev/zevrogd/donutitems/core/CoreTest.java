@@ -94,4 +94,43 @@ class CoreTest {
         assertEquals("50", ChartMath.compact(50));
         assertEquals("2B", ChartMath.compact(2e9));
     }
+
+    @Test
+    void parsesTheCurrentPriceOnlyTooltip() {
+        // What the real Auction screen shows now: item name and a bare price line.
+        var p = LoreParser.parse(List.of("Pale Oak Sign", "$ 7.7K"));
+        assertEquals(7700, p.price());
+        assertEquals("", p.seller());
+        assertEquals(-1, p.ttlSeconds());
+        assertEquals(-1, p.worth());
+        assertEquals("", p.variant());
+        assertEquals(1234, LoreParser.parse(List.of("Dirt", "$1,234")).price());
+        assertEquals(1_500_000, LoreParser.parse(List.of("Dirt", "$ 1.5M")).price());
+    }
+
+    @Test
+    void priceOnlyTooltipKeepsEnchantsAsVariantAndIgnoresNonListings() {
+        var p = LoreParser.parse(List.of("Enchanted Book", "Lunge III", "$ 81.6K"));
+        assertEquals(81600, p.price());
+        assertEquals("Lunge III", p.variant());
+        assertNull(LoreParser.parse(List.of("Hopper", "Click to filter")), "a button has no price");
+        assertNull(LoreParser.parse(List.of("Balance", "Your balance: $68.5M")), "a $ inside a sentence is not a price line");
+        assertNull(LoreParser.parse(List.of("Dirt", "$ free")));
+    }
+
+    @Test
+    void labelledPriceStillWinsOverABareOne() {
+        var p = LoreParser.parse(List.of("Chainmail Boots", "Price: $100", "Worth: $15", "Seller: .Bob", "Time Left: 1h"));
+        assertEquals(100, p.price());
+        assertEquals(15, p.worth());
+        assertEquals(".Bob", p.seller());
+    }
+
+    @Test
+    void jsonOmitsUnknownSellerAndTime() {
+        var l = new Listing("minecraft:dirt", "Dirt", "", 1, 64, 5, "", -1, -1);
+        String json = Json.batch("0.2.0", "26.3", false, null, List.of(l));
+        assertTrue(!json.contains("seller") && !json.contains("ttl") && !json.contains("worth"), json);
+        assertTrue(json.contains("\"price\":5"));
+    }
 }

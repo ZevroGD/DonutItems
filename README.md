@@ -83,7 +83,7 @@ The initial Worker exposes only health and fixed diagnostic endpoints. It does n
 2. In `config/donutitems/config.properties` set `devMode=true`. In this mode nothing is ever sent anywhere.
 3. Start a singleplayer creative world and run `/donutitems`, then turn sharing ON.
 4. Rename a chest to `Auction (Page 1)` in an anvil and place it (the real title looks like that). Fill it with test items, for example
-   `/give @s minecraft:emerald[lore=["Price: $3.2K","Seller: Tester","Time Left: 23h 56m 23s","Worth: $15"]] 64`.
+   `/give @s minecraft:emerald[lore=["$ 3.2K"]] 64` (the real screen shows just the price like this; the older `Price:` / `Seller:` / `Time Left:` format is understood too).
 5. Open the chest, then close it. `/donutitems status` says what the mod saw and why; after a few seconds
    `config/donutitems/dryrun.log` holds the exact JSON that would have been sent. `/donutitems selftest` pushes one
    fake listing through, and `/donutitems dump` (run after closing the chest) saves a text dump of the last screen.

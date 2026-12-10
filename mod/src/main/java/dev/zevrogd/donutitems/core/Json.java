@@ -41,9 +41,9 @@ public final class Json {
               .append(",\"variant\":").append(quote(l.variant()))
               .append(",\"count\":").append(l.count())
               .append(",\"max\":").append(l.maxStack())
-              .append(",\"price\":").append(l.price())
-              .append(",\"seller\":").append(quote(l.seller()))
-              .append(",\"ttl\":").append(l.ttlSeconds());
+              .append(",\"price\":").append(l.price());
+            if (!l.seller().isEmpty()) sb.append(",\"seller\":").append(quote(l.seller()));
+            if (l.ttlSeconds() >= 0) sb.append(",\"ttl\":").append(l.ttlSeconds());
             if (l.worth() >= 0) sb.append(",\"worth\":").append(l.worth());
             sb.append('}');
         }

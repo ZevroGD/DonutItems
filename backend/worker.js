@@ -78,6 +78,8 @@ WHERE listings_seen.last_seen < excluded.last_seen - 600000`;
 // Stack class of a listing: one item, a full stack of its kind, or something in between.
 const CLASS_SQL = "(CASE WHEN count = 1 THEN 'single' WHEN stack_max > 1 AND count >= stack_max THEN 'full' ELSE 'bulk' END)";
 const STACK_CLASSES = new Set(["single", "full", "bulk"]);
+// Listings without a known expiry (the current screen shows no time left) count as active for 30 minutes after last seen.
+const ACTIVE_SQL = "((ends_at IS NOT NULL AND ends_at > ?NOW) OR (ends_at IS NULL AND last_seen > ?NOW - 1800000))";
 // ?1 = hour start in ms, ?2 = how many different players must have reported a listing for it to count.
 const STACK_ROLLUP_SQL = `
 INSERT OR REPLACE INTO stack_points (item, hour, cls, low, n)
@@ -272,7 +274,7 @@ async function stackHistory(env, item, cls, hours, origin) {
       .bind(item, cls, nowHour - hours + 1),
     env.DB.prepare(
       `SELECT MIN(unit) AS low, COUNT(*) AS n FROM listings_seen WHERE item = ?1 AND ${CLASS_SQL} = ?2 ` +
-      "AND last_seen > ?3 AND (ends_at IS NULL OR ends_at > ?4) " +
+      `AND last_seen > ?3 AND ${ACTIVE_SQL.replaceAll("?NOW", "?4")} ` +
       "AND (SELECT COUNT(*) FROM listing_reports r WHERE r.k = listings_seen.k) >= ?5"
     ).bind(item, cls, now - 3 * HOUR_MS, now, minReporters)
   ]);
@@ -334,8 +336,9 @@ export function validateListing(x, now) {
   if (!x || typeof x !== "object") return null;
   const item = clean(x.item, 80);
   if (!item || !ITEM_RE.test(item)) return null;
-  const seller = clean(x.seller, 24);
-  if (!SELLER_RE.test(seller)) return null;
+  // The current Auction screen does not show the seller, so an empty seller is fine.
+  const seller = x.seller == null ? "" : clean(x.seller, 24);
+  if (seller && !SELLER_RE.test(seller)) return null;
   const count = intIn(x.count, 1, 2304);
   const price = intIn(x.price, 1, 1e13);
   if (count == null || price == null) return null;
@@ -508,12 +511,12 @@ async function seen(env, url, origin) {
   const rows = await env.DB.prepare(
     "SELECT l.variant, l.name, l.count, l.price, l.unit, l.seller, l.last_seen, " +
     "(SELECT COUNT(*) FROM listing_reports r WHERE r.k = l.k) AS reporters " +
-    "FROM listings_seen l WHERE l.item = ?1 AND l.last_seen > ?2 AND (l.ends_at IS NULL OR l.ends_at > ?3) " +
+    `FROM listings_seen l WHERE l.item = ?1 AND l.last_seen > ?2 AND ${ACTIVE_SQL.replaceAll("ends_at", "l.ends_at").replaceAll("last_seen", "l.last_seen").replaceAll("?NOW", "?3")} ` +
     "ORDER BY l.unit ASC LIMIT ?4"
   ).bind(item, now - 3 * HOUR_MS, now, limit).all();
   const summary = await env.DB.prepare(
     `SELECT ${CLASS_SQL} AS cls, MIN(unit) AS low, COUNT(*) AS n FROM listings_seen ` +
-    "WHERE item = ?1 AND last_seen > ?2 AND (ends_at IS NULL OR ends_at > ?3) GROUP BY cls"
+    `WHERE item = ?1 AND last_seen > ?2 AND ${ACTIVE_SQL.replaceAll("?NOW", "?3")} GROUP BY cls`
   ).bind(item, now - 3 * HOUR_MS, now).all();
   const classes = {};
   for (const row of summary.results) classes[row.cls] = { low: row.low, n: row.n };

@@ -158,6 +158,7 @@ test("emerald case: a cheap single item no longer drags the full-stack price dow
   const bad = await worker.fetch(new Request("https://x.test/v1/history?item=minecraft:emerald&series=nope"), e);
   assert.equal(bad.status, 400);
 
+  db.raw.prepare("UPDATE listings_seen SET last_seen = ?").run(Date.now());   // seen again just now, so they count as active
   const seenRes = await (await worker.fetch(new Request("https://x.test/v1/seen?item=minecraft:emerald"), e)).json();
   assert.deepEqual(Object.keys(seenRes.classes).sort(), ["bulk", "full", "single"]);
 });
@@ -216,4 +217,26 @@ test("passthrough: chat and server history parameters are clamped", async () => 
   await worker.fetch(new Request("https://x.test/v1/status/history?hours=99999"), e);
   assert.equal(urls[0], "https://api.donutapi.app/v1/chat?limit=100&q=hello&after=abc-1");
   assert.equal(urls[1], "https://api.donutapi.app/v1/status/history?hours=720");
+});
+
+test("price-only listings (no seller, no time left) are accepted and expire after 30 minutes unseen", async () => {
+  const db = makeDb();
+  const e = env(db);
+  const priceOnly = { item: "minecraft:pale_oak_sign", name: "Pale Oak Sign", count: 1, max: 16, price: 7700 };
+  const res = await worker.fetch(ingestRequest(TOKEN_A, [priceOnly, { ...priceOnly, price: 8100, count: 16 }]), e);
+  const body = await res.json();
+  assert.equal(res.status, 200, JSON.stringify(body));
+  assert.equal(body.accepted, 2);
+  assert.equal(db.raw.prepare("SELECT seller, ends_at FROM listings_seen LIMIT 1").get().seller, "");
+
+  let seen = await (await worker.fetch(new Request("https://x.test/v1/seen?item=minecraft:pale_oak_sign"), e)).json();
+  assert.equal(seen.listings.length, 2, "fresh listings without an expiry are active");
+  assert.equal(seen.classes.single.low, 7700);
+
+  db.raw.prepare("UPDATE listings_seen SET last_seen = last_seen - 31 * 60000").run();   // not re-seen for 31 minutes
+  seen = await (await worker.fetch(new Request("https://x.test/v1/seen?item=minecraft:pale_oak_sign"), e)).json();
+  assert.equal(seen.listings.length, 0, "stale listings without an expiry drop out");
+  assert.deepEqual(seen.classes, {});
+
+  assert.equal((await worker.fetch(ingestRequest(TOKEN_B, [{ ...priceOnly, seller: "bad seller!" }]), e)).status, 422, "a malformed seller is still rejected");
 });
