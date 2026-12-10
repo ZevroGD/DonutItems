@@ -2,6 +2,7 @@ package dev.zevrogd.donutitems;
 
 import dev.zevrogd.donutitems.core.Listing;
 import dev.zevrogd.donutitems.core.LoreParser;
+import dev.zevrogd.donutitems.core.OpenGuard;
 import dev.zevrogd.donutitems.core.Titles;
 import java.util.List;
 import net.minecraft.client.Minecraft;
@@ -28,6 +29,9 @@ final class AhCapture {
     private static String lastSignature = "";
     private static volatile String report = "no container screen has been opened yet";
     private static volatile String lastDump = null;
+    private static volatile long lastBlockUse = 0;
+    private static Screen lastScreen = null;
+    private static boolean openedByBlock = false;
 
     private AhCapture() {}
 
@@ -40,6 +44,11 @@ final class AhCapture {
         return lastDump;
     }
 
+    /** Called whenever the player right-clicks a block. */
+    static void noteBlockUse() {
+        lastBlockUse = System.currentTimeMillis();
+    }
+
     private static void setReport(String text) {
         if (!text.equals(report)) report = text;
     }
@@ -49,7 +58,12 @@ final class AhCapture {
         Screen screen = Compat.currentScreen(mc);
         if (!(screen instanceof AbstractContainerScreen<?> containerScreen)) {
             lastSignature = "";
+            lastScreen = null;
             return;
+        }
+        if (screen != lastScreen) {
+            lastScreen = screen;
+            openedByBlock = OpenGuard.openedByBlock(System.currentTimeMillis(), lastBlockUse);
         }
         String title = screen.getTitle().getString();
         if (!DonutServer.isConnected(mc) && !config.devMode) {
@@ -58,6 +72,13 @@ final class AhCapture {
         }
         if (!Titles.isAuctionPage(title)) {
             setReport("opened '" + title + "': not an Auction page (the title must start with Auction and contain Page), ignored");
+            return;
+        }
+
+        // A chest someone renamed to "Auction (Page 1)" opens from a right-click. The real one opens from /ah.
+        // Test mode skips these two checks so a hand-made test chest works.
+        if (openedByBlock && !config.devMode) {
+            setReport("'" + title + "' was opened by right-clicking a block, so it is not the real Auction House, ignored");
             return;
         }
 
@@ -73,6 +94,10 @@ final class AhCapture {
             filled++;
             // A new page (or any re-sent content) arrives as new item objects, even when the counts look the same.
             identity = identity * 31 + System.identityHashCode(held);
+        }
+        if (containerSlots != 54 && !config.devMode) {
+            setReport("'" + title + "' has " + containerSlots + " slots, the real Auction House has 54, ignored");
+            return;
         }
         // The real Auction House is 6 rows: five rows of listings and a bottom row of buttons. Skip the buttons.
         int listingSlots = containerSlots == 54 ? 45 : containerSlots;

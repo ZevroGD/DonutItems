@@ -7,10 +7,12 @@ import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import com.mojang.logging.LogUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.network.chat.Component;
 
@@ -25,6 +27,10 @@ public final class DonutItemsClient implements ClientModInitializer {
         LOG.info("[DonutItems] {} loaded on Minecraft {} (sharing={}, devMode={})", Versions.mod(), Versions.minecraft(), Config.get().share, Config.get().devMode);
 
         ClientTickEvents.END_CLIENT_TICK.register(AhCapture::tick);
+        UseBlockCallback.EVENT.register((player, world, hand, hitResult) -> {
+            AhCapture.noteBlockUse();
+            return InteractionResult.PASS;
+        });
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> client.execute(() -> firstRunNotice(client)));
 
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) ->

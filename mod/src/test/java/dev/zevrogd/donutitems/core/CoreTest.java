@@ -146,4 +146,15 @@ class CoreTest {
         assertTrue(!Titles.isAuctionPage("Chest"));
         assertTrue(!Titles.isAuctionPage(null));
     }
+
+    @Test
+    void screensOpenedRightAfterABlockClickAreNotTheAuction() {
+        long now = 1_000_000;
+        assertTrue(OpenGuard.openedByBlock(now, now - 100), "chest opened 100 ms after a right-click");
+        assertTrue(OpenGuard.openedByBlock(now, now - 1199));
+        assertTrue(!OpenGuard.openedByBlock(now, now - 1200), "window is over");
+        assertTrue(!OpenGuard.openedByBlock(now, now - 30_000), "/ah typed long after any block click");
+        assertTrue(!OpenGuard.openedByBlock(now, 0), "no block click has happened yet");
+        assertTrue(!OpenGuard.openedByBlock(now, now + 500), "a clock oddity must not block capture");
+    }
 }
