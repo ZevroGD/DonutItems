@@ -1,17 +1,17 @@
 package dev.zevrogd.donutitems;
 
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 
-/** Draws the shared chart with this Minecraft version's graphics class. */
+/** Draws the shared chart with Minecraft 26.x's graphics class (renamed to GuiGraphicsExtractor). */
 final class ChartScreen extends BaseChartScreen {
     ChartScreen(Screen parent, String item) {
         super(parent, item);
     }
 
     @Override
-    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        super.render(graphics, mouseX, mouseY, partialTick);
+    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        super.extractRenderState(graphics, mouseX, mouseY, partialTick);
         paint(new Painter() {
             @Override
             public void fill(int x1, int y1, int x2, int y2, int argb) {
@@ -20,7 +20,7 @@ final class ChartScreen extends BaseChartScreen {
 
             @Override
             public void text(String s, int x, int y, int argb) {
-                graphics.drawString(font, s, x, y, argb);
+                graphics.text(font, s, x, y, argb);
             }
 
             @Override
