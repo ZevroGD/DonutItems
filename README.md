@@ -97,3 +97,10 @@ Add `devGuards=true` next to `devMode=true` in `config/donutitems/config.propert
 run `/donutitems status`: it should say the screen was opened by right-clicking a block and was ignored. Set `devGuards=false`
 and the same chest is read again. Nothing is written to disk just by opening a chest: the mod keeps its notes in memory, and
 only writes `dryrun.log` in test mode or a dump file when you run `/donutitems dump`.
+
+### The menu
+
+`/donutitems` opens a tabbed menu: **Overview** (connection, sharing, what the mod last saw, upload status, quick buttons),
+**Chart** (type an item, use the one in your hand, or a quick pick), **Settings** (sharing, leaderboard name, reset your anonymous
+ID), **Privacy** (exactly what is sent) and **About**. `/donutitems settings` jumps to the Settings tab. All the older
+sub-commands still work.
