@@ -35,7 +35,8 @@ public final class DonutItemsClient implements ClientModInitializer {
 
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) ->
                 dispatcher.register(Compat.literal("donutitems")
-                        .executes(DonutItemsClient::openSettings)
+                        .executes(DonutItemsClient::openMenu)
+                        .then(Compat.literal("settings").executes(ctx -> openTab(ctx, MainScreen.Tab.SETTINGS)))
                         .then(Compat.literal("status").executes(DonutItemsClient::status))
                         .then(Compat.literal("privacy").executes(DonutItemsClient::privacy))
                         .then(Compat.literal("dump").executes(DonutItemsClient::dump))
@@ -53,9 +54,13 @@ public final class DonutItemsClient implements ClientModInitializer {
                 "[DonutItems] Nothing is shared until you choose. Type /donutitems to set it up, or /donutitems privacy to see exactly what is sent."));
     }
 
-    private static int openSettings(CommandContext<FabricClientCommandSource> ctx) {
+    private static int openMenu(CommandContext<FabricClientCommandSource> ctx) {
+        return openTab(ctx, MainScreen.Tab.OVERVIEW);
+    }
+
+    private static int openTab(CommandContext<FabricClientCommandSource> ctx, MainScreen.Tab tab) {
         Minecraft mc = ctx.getSource().getClient();
-        mc.execute(() -> Compat.openScreen(mc, new ConfigScreen(null)));
+        mc.execute(() -> Compat.openScreen(mc, new MainScreen(null, tab)));
         return 1;
     }
 
@@ -95,51 +100,17 @@ public final class DonutItemsClient implements ClientModInitializer {
     }
 
     private static int privacy(CommandContext<FabricClientCommandSource> ctx) {
-        String[] lines = {
-                "DonutItems sends, only while sharing is ON and only on DonutSMP, for each Auction House listing you open:",
-                "item, name, enchants, count, price, seller name, time left, the server's 'worth' value.",
-                "It also sends a random per-install id (only its hash is stored), the mod and Minecraft version.",
-                "Your name is sent only if 'Show my name on the leaderboard' is ON. Nothing else leaves your game.",
-                "/donutitems chart only asks the DonutItems server for prices of the item you name. It sends nothing about you.",
-                "The mod never clicks, pages or types anything. It only reads what the server already shows you."
-        };
-        for (String line : lines) ctx.getSource().sendFeedback(Component.literal(line));
+        for (String line : dev.zevrogd.donutitems.core.PrivacyText.LINES) ctx.getSource().sendFeedback(Component.literal(line));
         return 1;
     }
 
-    /** Writes the last Auction screen that was seen. Close the screen first: commands cannot be typed while it is open. */
     private static int dump(CommandContext<FabricClientCommandSource> ctx) {
-        Minecraft mc = ctx.getSource().getClient();
-        String text = AhCapture.lastDump();
-        if (text == null) {
-            ctx.getSource().sendFeedback(Component.literal("DonutItems: no Auction screen has been seen yet. Open /ah (or your test chest), close it, then run this again."));
-            return 0;
-        }
-        try {
-            java.nio.file.Path file = ScreenDump.write(text);
-            mc.keyboardHandler.setClipboard(text);
-            ctx.getSource().sendFeedback(Component.literal("DonutItems: dump of the last Auction screen copied to the clipboard and saved to " + file));
-            return 1;
-        } catch (java.io.IOException e) {
-            ctx.getSource().sendFeedback(Component.literal("DonutItems: could not write the dump file: " + e.getMessage()));
-            return 0;
-        }
+        ctx.getSource().sendFeedback(Component.literal("DonutItems: " + Actions.dump(ctx.getSource().getClient())));
+        return 1;
     }
 
-    /** Test mode only: pushes one fake listing through the uploader, to check that logging works without any screen. */
     private static int selftest(CommandContext<FabricClientCommandSource> ctx) {
-        Config c = Config.get();
-        if (!c.devMode) {
-            ctx.getSource().sendFeedback(Component.literal("DonutItems: the self-test only runs in test mode (devMode=true in config.properties), because it would otherwise send a fake listing."));
-            return 0;
-        }
-        if (!c.share) {
-            ctx.getSource().sendFeedback(Component.literal("DonutItems: turn sharing ON first (/donutitems)."));
-            return 0;
-        }
-        Uploader.add(new dev.zevrogd.donutitems.core.Listing("minecraft:emerald", "Emerald (self-test)", "", 64, 64, 3200,
-                "SelfTest", 86400, 15));
-        ctx.getSource().sendFeedback(Component.literal("DonutItems: queued one fake listing. Within about 15 seconds config/donutitems/dryrun.log should get a line. Check /donutitems status."));
+        ctx.getSource().sendFeedback(Component.literal("DonutItems: " + Actions.selftest()));
         return 1;
     }
 }

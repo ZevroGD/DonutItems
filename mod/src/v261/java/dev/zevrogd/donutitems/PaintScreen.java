@@ -2,12 +2,15 @@ package dev.zevrogd.donutitems;
 
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
 
-/** Draws the shared chart with Minecraft 26.x's graphics class (renamed to GuiGraphicsExtractor). */
-final class ChartScreen extends BaseChartScreen {
-    ChartScreen(Screen parent, String item) {
-        super(parent, item);
+/** A screen that draws its own panels and text after the normal widgets. 26.x version (GuiGraphicsExtractor). */
+abstract class PaintScreen extends Screen {
+    protected PaintScreen(Component title) {
+        super(title);
     }
+
+    protected abstract void paint(Painter painter);
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {

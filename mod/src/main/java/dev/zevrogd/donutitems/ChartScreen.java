@@ -7,16 +7,9 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
 /**
- * A single-line price chart. Everything except the actual drawing calls lives here, so it is shared by all versions.
- * Each Minecraft version provides a small subclass that supplies a {@link Painter} backed by its own graphics class.
+ * A single-line price chart, shared by all Minecraft versions (drawing goes through {@link Painter}).
  */
-abstract class BaseChartScreen extends Screen {
-    interface Painter {
-        void fill(int x1, int y1, int x2, int y2, int argb);
-        void text(String s, int x, int y, int argb);
-        int width(String s);
-    }
-
+final class ChartScreen extends PaintScreen {
     private static final int LINE = 0xFFB7EF72;
     private static final int GRID = 0xFF2C372A;
     private static final int PANEL = 0xFF10140F;
@@ -30,7 +23,7 @@ abstract class BaseChartScreen extends Screen {
     private int hours = 168;
     private String series = "api";
 
-    protected BaseChartScreen(Screen parent, String item) {
+    ChartScreen(Screen parent, String item) {
         super(Component.literal("DonutItems chart"));
         this.parent = parent;
         this.item = item;
@@ -78,7 +71,8 @@ abstract class BaseChartScreen extends Screen {
         }));
     }
 
-    protected final void paint(Painter p) {
+    @Override
+    protected void paint(Painter p) {
         int x0 = 40;
         int y0 = 54;
         int x1 = this.width - 40;

@@ -71,6 +71,12 @@ final class Config {
         c.save();
     }
 
+    /** A new random id. The old one (and any leaderboard progress under it) is left behind. */
+    void resetToken() {
+        token = newToken();
+        save();
+    }
+
     synchronized void save() {
         Properties p = new Properties();
         p.setProperty("share", Boolean.toString(share));

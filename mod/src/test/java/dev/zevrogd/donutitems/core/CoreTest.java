@@ -167,4 +167,28 @@ class CoreTest {
         assertEquals(12, p.worth());
         assertEquals("", p.variant(), "the sell value must not leak into the variant");
     }
+
+    @Test
+    void itemIdsFromWhatPlayersType() {
+        assertEquals("minecraft:emerald", ItemIds.normalize("Emerald"));
+        assertEquals("minecraft:netherite_ingot", ItemIds.normalize("  netherite ingot "));
+        assertEquals("minecraft:diamond", ItemIds.normalize("minecraft:diamond"));
+        assertEquals("mymod:cool_thing/x", ItemIds.normalize("mymod:cool_thing/x"));
+        assertNull(ItemIds.normalize(""));
+        assertNull(ItemIds.normalize("   "));
+        assertNull(ItemIds.normalize(null));
+        assertNull(ItemIds.normalize("bad item!"));
+        assertNull(ItemIds.normalize("x".repeat(90)));
+    }
+
+    @Test
+    void wrapsTextToAWidth() {
+        java.util.function.ToIntFunction<String> w = String::length; // one pixel per character
+        assertEquals(List.of("aaa bbb", "ccc"), TextWrap.wrap("aaa bbb ccc", 7, w));
+        assertEquals(List.of("abcd", "efgh", "ij"), TextWrap.wrap("abcdefghij", 4, w));
+        assertEquals(List.of("hi", "there"), TextWrap.wrap("hi there", 5, w));
+        assertEquals(List.of(), TextWrap.wrap("   ", 10, w));
+        assertEquals(List.of(), TextWrap.wrap(null, 10, w));
+        assertEquals(List.of("one two three"), TextWrap.wrap("one  two\nthree", 20, w));
+    }
 }
