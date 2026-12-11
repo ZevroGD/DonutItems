@@ -89,3 +89,11 @@ The initial Worker exposes only health and fixed diagnostic endpoints. It does n
    `config/donutitems/dryrun.log` holds the exact JSON that would have been sent. `/donutitems selftest` pushes one
    fake listing through, and `/donutitems dump` (run after closing the chest) saves a text dump of the last screen.
 6. `/donutitems chart emerald` works in any world and shows real price history from the Worker.
+
+### Testing that a renamed chest is rejected
+
+Add `devGuards=true` next to `devMode=true` in `config/donutitems/config.properties`. The checks that reject hand-made chests
+(opened by a block click, not 54 slots) are then switched on even in test mode. Open your renamed `Auction (Page 1)` chest and
+run `/donutitems status`: it should say the screen was opened by right-clicking a block and was ignored. Set `devGuards=false`
+and the same chest is read again. Nothing is written to disk just by opening a chest: the mod keeps its notes in memory, and
+only writes `dryrun.log` in test mode or a dump file when you run `/donutitems dump`.

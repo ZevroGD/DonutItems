@@ -27,6 +27,8 @@ final class Config {
      * In this mode NOTHING is ever sent over the network.
      */
     volatile boolean devMode = false;
+    /** With devMode on, still apply the checks that reject hand-made chests, to test them. */
+    volatile boolean devGuards = false;
     volatile String token = "";
     volatile String endpoint = DEFAULT_ENDPOINT;
 
@@ -60,6 +62,7 @@ final class Config {
         c.share = Boolean.parseBoolean(p.getProperty("share", "false"));
         c.decided = Boolean.parseBoolean(p.getProperty("decided", "false"));
         c.devMode = Boolean.parseBoolean(p.getProperty("devMode", "false"));
+        c.devGuards = Boolean.parseBoolean(p.getProperty("devGuards", "false"));
         c.publicName = Boolean.parseBoolean(p.getProperty("publicName", "false"));
         String endpoint = p.getProperty("endpoint", DEFAULT_ENDPOINT).trim();
         c.endpoint = endpoint.startsWith("https://") ? endpoint : DEFAULT_ENDPOINT;
@@ -74,6 +77,7 @@ final class Config {
         p.setProperty("decided", Boolean.toString(decided));
         p.setProperty("publicName", Boolean.toString(publicName));
         p.setProperty("devMode", Boolean.toString(devMode));
+        p.setProperty("devGuards", Boolean.toString(devGuards));
         p.setProperty("token", token);
         p.setProperty("endpoint", endpoint);
         try {

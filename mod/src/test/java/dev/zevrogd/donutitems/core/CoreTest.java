@@ -157,4 +157,14 @@ class CoreTest {
         assertTrue(!OpenGuard.openedByBlock(now, 0), "no block click has happened yet");
         assertTrue(!OpenGuard.openedByBlock(now, now + 500), "a clock oddity must not block capture");
     }
+
+    @Test
+    void sellValueLineIsWorthNotAPrice() {
+        // Inventory items show the server's sell value as "~$ 326.7". That is not an auction listing.
+        assertNull(LoreParser.parse(List.of("Cobbled Deepslate", "~$ 326.7")));
+        var p = LoreParser.parse(List.of("Pale Oak Sign", "$ 7.7K", "~$ 12"));
+        assertEquals(7700, p.price());
+        assertEquals(12, p.worth());
+        assertEquals("", p.variant(), "the sell value must not leak into the variant");
+    }
 }

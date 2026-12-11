@@ -40,3 +40,5 @@ STACK_MIN_REPORTERS = "1"
 # Cached passthrough for item offers, server history and chat. Own small budget so it cannot starve the polling.
 PROXY_HOURLY_BUDGET = "12"
 PROXY_QUOTA_FLOOR = "2000"
+# A listing priced below this fraction of the item's last known normal price needs two reporters to count.
+SUSPECT_RATIO = "0.5"

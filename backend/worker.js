@@ -71,8 +71,8 @@ const NAME_RE = /^[A-Za-z0-9_]{3,16}$/;
 const TOKEN_RE = /^[0-9a-f]{64}$/;
 
 const SQL_UPSERT_LISTING = `
-INSERT INTO listings_seen (k, item, variant, name, count, price, unit, seller, worth, first_seen, last_seen, ends_at, stack_max)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?12)
+INSERT INTO listings_seen (k, item, variant, name, count, price, unit, seller, worth, first_seen, last_seen, ends_at, stack_max, suspect)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?12, ?13)
 ON CONFLICT(k) DO UPDATE SET last_seen = excluded.last_seen, ends_at = excluded.ends_at
 WHERE listings_seen.last_seen < excluded.last_seen - 600000`;
 // Stack class of a listing: one item, a full stack of its kind, or something in between.
@@ -86,7 +86,7 @@ INSERT OR REPLACE INTO stack_points (item, hour, cls, low, n)
 SELECT item, ?1 / 3600000, ${CLASS_SQL} AS cls, MIN(unit), COUNT(*)
 FROM listings_seen
 WHERE first_seen < ?1 + 3600000 AND last_seen >= ?1
-  AND (SELECT COUNT(*) FROM listing_reports r WHERE r.k = listings_seen.k) >= ?2
+  AND (SELECT COUNT(*) FROM listing_reports r WHERE r.k = listings_seen.k) >= CASE WHEN suspect = 1 THEN MAX(?2, 2) ELSE ?2 END
 GROUP BY item, cls`;
 const SQL_INSERT_REPORT = "INSERT OR IGNORE INTO listing_reports (k, id, at) VALUES (?1, ?2, ?3)";
 const SQL_UPSERT_CONTRIBUTOR = `
@@ -275,7 +275,7 @@ async function stackHistory(env, item, cls, hours, origin) {
     env.DB.prepare(
       `SELECT MIN(unit) AS low, COUNT(*) AS n FROM listings_seen WHERE item = ?1 AND ${CLASS_SQL} = ?2 ` +
       `AND last_seen > ?3 AND ${ACTIVE_SQL.replaceAll("?NOW", "?4")} ` +
-      "AND (SELECT COUNT(*) FROM listing_reports r WHERE r.k = listings_seen.k) >= ?5"
+      "AND (SELECT COUNT(*) FROM listing_reports r WHERE r.k = listings_seen.k) >= CASE WHEN suspect = 1 THEN MAX(?5, 2) ELSE ?5 END"
     ).bind(item, cls, now - 3 * HOUR_MS, now, minReporters)
   ]);
   const points = rows.results.map((r) => ({ at: r.hour * HOUR_MS, price: r.low, n: r.n }));
@@ -441,10 +441,18 @@ async function ingest(request, env) {
   const nameTaken = wantedName && nameRes.results[0] && nameRes.results[0].id !== id;
   const finalName = wantedName && !nameTaken ? wantedName : null;
 
+  // Flag listings far below the item's last known normal price (from the hourly history).
+  const baselines = await baselineLookup(env, [...new Set(listings.map((l) => l.item))]);
+  const ratio = Number(env.SUSPECT_RATIO) > 0 ? Number(env.SUSPECT_RATIO) : 0.5;
+  for (const l of listings) {
+    const base = baselines.get(l.item);
+    l.suspect = base > 0 && l.unit < base * ratio ? 1 : 0;
+  }
+
   // Phase 1: listings and "who saw it". New (listing, contributor) pairs are what the leaderboard counts.
   const statements = [];
   for (const l of listings) {
-    statements.push(env.DB.prepare(SQL_UPSERT_LISTING).bind(l.k, l.item, l.variant, l.name, l.count, l.price, l.unit, l.seller, l.worth, now, l.endsAt, l.stackMax));
+    statements.push(env.DB.prepare(SQL_UPSERT_LISTING).bind(l.k, l.item, l.variant, l.name, l.count, l.price, l.unit, l.seller, l.worth, now, l.endsAt, l.stackMax, l.suspect));
     statements.push(env.DB.prepare(SQL_INSERT_REPORT).bind(l.k, id, now));
   }
   let fresh = 0;
@@ -471,6 +479,19 @@ async function ingest(request, env) {
     next_send_after: nextSend,
     name_status: wantsName ? (nameTaken ? "taken" : "ok") : "private"
   }, 200);
+}
+
+// Last known hourly close per item. Flat hours are not stored, so the newest row is still the current price.
+async function baselineLookup(env, items) {
+  const out = new Map();
+  if (items.length === 0) return out;
+  const marks = items.map((_, i) => "?" + (i + 1)).join(",");
+  const rows = await env.DB.prepare(
+    "SELECT c.item AS item, c.c AS base FROM candles c JOIN " +
+    `(SELECT item, MAX(hour) AS h FROM candles WHERE item IN (${marks}) GROUP BY item) m ON m.item = c.item AND m.h = c.hour`
+  ).bind(...items).all();
+  for (const row of rows.results) out.set(row.item, row.base);
+  return out;
 }
 
 async function contributors(env, url, origin) {
@@ -509,14 +530,15 @@ async function seen(env, url, origin) {
   const limit = Math.min(100, Math.max(1, parseInt(url.searchParams.get("limit") || "45", 10) || 45));
   const now = Date.now();
   const rows = await env.DB.prepare(
-    "SELECT l.variant, l.name, l.count, l.price, l.unit, l.seller, l.last_seen, " +
+    "SELECT l.variant, l.name, l.count, l.price, l.unit, l.seller, l.last_seen, l.suspect, " +
     "(SELECT COUNT(*) FROM listing_reports r WHERE r.k = l.k) AS reporters " +
     `FROM listings_seen l WHERE l.item = ?1 AND l.last_seen > ?2 AND ${ACTIVE_SQL.replaceAll("ends_at", "l.ends_at").replaceAll("last_seen", "l.last_seen").replaceAll("?NOW", "?3")} ` +
     "ORDER BY l.unit ASC LIMIT ?4"
   ).bind(item, now - 3 * HOUR_MS, now, limit).all();
   const summary = await env.DB.prepare(
     `SELECT ${CLASS_SQL} AS cls, MIN(unit) AS low, COUNT(*) AS n FROM listings_seen ` +
-    `WHERE item = ?1 AND last_seen > ?2 AND ${ACTIVE_SQL.replaceAll("?NOW", "?3")} GROUP BY cls`
+    `WHERE item = ?1 AND last_seen > ?2 AND ${ACTIVE_SQL.replaceAll("?NOW", "?3")} ` +
+    "AND (suspect = 0 OR (SELECT COUNT(*) FROM listing_reports r WHERE r.k = listings_seen.k) >= 2) GROUP BY cls"
   ).bind(item, now - 3 * HOUR_MS, now).all();
   const classes = {};
   for (const row of summary.results) classes[row.cls] = { low: row.low, n: row.n };
@@ -525,7 +547,7 @@ async function seen(env, url, origin) {
     classes,
     listings: rows.results.map((r) => ({
       name: r.name, variant: r.variant, count: r.count, price: r.price, unit_price: r.unit,
-      seller: r.seller, reporters: r.reporters, seen_at: r.last_seen
+      seller: r.seller, reporters: r.reporters, suspect: r.suspect === 1, seen_at: r.last_seen
     })),
     snapshot: { source: "contributors", at: now }
   }, 200, origin, "public, max-age=30");

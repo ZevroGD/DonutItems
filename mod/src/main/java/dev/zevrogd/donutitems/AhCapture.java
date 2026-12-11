@@ -77,7 +77,8 @@ final class AhCapture {
 
         // A chest someone renamed to "Auction (Page 1)" opens from a right-click. The real one opens from /ah.
         // Test mode skips these two checks so a hand-made test chest works.
-        if (openedByBlock && !config.devMode) {
+        boolean enforceGuards = !config.devMode || config.devGuards;
+        if (openedByBlock && enforceGuards) {
             setReport("'" + title + "' was opened by right-clicking a block, so it is not the real Auction House, ignored");
             return;
         }
@@ -95,7 +96,7 @@ final class AhCapture {
             // A new page (or any re-sent content) arrives as new item objects, even when the counts look the same.
             identity = identity * 31 + System.identityHashCode(held);
         }
-        if (containerSlots != 54 && !config.devMode) {
+        if (containerSlots != 54 && enforceGuards) {
             setReport("'" + title + "' has " + containerSlots + " slots, the real Auction House has 54, ignored");
             return;
         }

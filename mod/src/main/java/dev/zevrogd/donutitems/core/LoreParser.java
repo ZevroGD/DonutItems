@@ -30,6 +30,8 @@ public final class LoreParser {
     private static final Pattern DURATION = Pattern.compile("(\\d+)\\s*([dhms])", Pattern.CASE_INSENSITIVE);
     /** A line that is just a price, like "$ 7.7K" or "$1,234". */
     private static final Pattern BARE_PRICE = Pattern.compile("^\\$\\s*\\d.*");
+    /** The server's sell value shown on inventory items, like "~$ 326.7". Not an auction price. */
+    private static final Pattern SELL_VALUE = Pattern.compile("^~\\s*\\$\\s*\\d.*");
     private static final Pattern FORMAT_CODES = Pattern.compile("\u00a7.");
 
     private LoreParser() {}
@@ -55,6 +57,8 @@ public final class LoreParser {
                 ttl = parseDuration(line.substring(10));
             } else if (lower.startsWith("worth:")) {
                 worth = parseMoney(line.substring(6));
+            } else if (SELL_VALUE.matcher(line).matches()) {
+                worth = parseMoney(line.substring(1));
             } else if (price <= 0 && BARE_PRICE.matcher(line).matches() && parseMoney(line) > 0) {
                 price = parseMoney(line);
             } else {

@@ -240,3 +240,56 @@ test("price-only listings (no seller, no time left) are accepted and expire afte
 
   assert.equal((await worker.fetch(ingestRequest(TOKEN_B, [{ ...priceOnly, seller: "bad seller!" }]), e)).status, 422, "a malformed seller is still rejected");
 });
+
+test("a far-too-cheap listing needs a second player before it counts; normal prices flow through", async () => {
+  const db = makeDb();
+  const e = env(db);
+  const H = 3600000;
+  // The item's recent normal price is 100 each.
+  db.raw.prepare("INSERT INTO candles (item,hour,o,h,l,c,n) VALUES (?,?,?,?,?,?,?)")
+    .run("minecraft:emerald", Math.floor(Date.now() / H) - 5, 100, 100, 100, 100, 3);
+
+  const listing = (price, seller) => ({ item: "minecraft:emerald", name: "Emerald", count: 1, max: 64, price, seller });
+  const send = (token, listings) => worker.fetch(ingestRequest(token, listings), e);
+  const ungate = () => db.raw.prepare("UPDATE contributors SET last_batch = 0").run();
+
+  assert.equal((await send(TOKEN_A, [listing(5, "faker"), listing(98, "honest")])).status, 200);
+  const rows = Object.fromEntries(db.raw.prepare("SELECT seller, suspect FROM listings_seen").all().map((r) => [r.seller, r.suspect]));
+  assert.deepEqual(rows, { faker: 1, honest: 0 }, "5 is far below 100, 98 is normal");
+
+  let seen = await (await worker.fetch(new Request("https://x.test/v1/seen?item=minecraft:emerald"), e)).json();
+  assert.equal(seen.classes.single.low, 98, "the lone suspicious listing is hidden from the summary");
+  assert.equal(seen.listings.find((l) => l.seller === "faker").suspect, true, "but the list still shows it, flagged");
+
+  let hist = await (await worker.fetch(new Request("https://x.test/v1/history?item=minecraft:emerald&series=single&hours=6"), e)).json();
+  assert.equal(hist.points.at(-1).price, 98, "the live point ignores the lone suspicious listing");
+
+  // A second, different player reports the same cheap listing: now it is believed.
+  ungate();
+  await send(TOKEN_B, [listing(5, "faker")]);
+  seen = await (await worker.fetch(new Request("https://x.test/v1/seen?item=minecraft:emerald"), e)).json();
+  assert.equal(seen.classes.single.low, 5);
+  hist = await (await worker.fetch(new Request("https://x.test/v1/history?item=minecraft:emerald&series=single&hours=6"), e)).json();
+  assert.equal(hist.points.at(-1).price, 5);
+});
+
+test("hourly stack history also skips uncorroborated suspicious listings", async () => {
+  const db = makeDb();
+  const e = env(db);
+  const H = 3600000;
+  db.raw.prepare("INSERT INTO candles (item,hour,o,h,l,c,n) VALUES (?,?,?,?,?,?,?)")
+    .run("minecraft:emerald", Math.floor(Date.now() / H) - 5, 100, 100, 100, 100, 3);
+  await worker.fetch(ingestRequest(TOKEN_A, [
+    { item: "minecraft:emerald", name: "Emerald", count: 1, max: 64, price: 5 },
+    { item: "minecraft:emerald", name: "Emerald", count: 1, max: 64, price: 99, seller: "ok" }
+  ]), e);
+  // move the sightings into the previous hour so the hourly rollup picks them up
+  db.raw.prepare("UPDATE listings_seen SET first_seen = first_seen - 3600000, last_seen = last_seen - 3600000").run();
+  db.raw.prepare("UPDATE listing_reports SET at = at - 3600000").run();
+  globalThis.fetch = async () => { throw new Error("offline in tests"); };
+  let pending;
+  await worker.scheduled({ scheduledTime: Date.now() }, e, { waitUntil: (p) => { pending = p; } });
+  await pending;
+  const point = db.raw.prepare("SELECT low FROM stack_points WHERE item = 'minecraft:emerald' AND cls = 'single'").get();
+  assert.equal(point.low, 99, "the lone 5 must not become the hour's low");
+});
