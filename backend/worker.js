@@ -205,6 +205,11 @@ async function health(env, origin) {
   ).first();
   let quota = null;
   try { quota = row && row.quota ? JSON.parse(row.quota) : null; } catch { /* ignore */ }
+  const pollRows = await env.DB.prepare("SELECT key, value FROM app_meta WHERE key LIKE 'poll_%'").all();
+  const polls = {};
+  for (const r of pollRows.results) {
+    try { polls[r.key.slice(5)] = JSON.parse(r.value); } catch { polls[r.key.slice(5)] = r.value; }
+  }
   return json({
     status: "ok",
     database: "connected",
@@ -213,6 +218,7 @@ async function health(env, origin) {
     ah_snapshot_at: row ? row.ah_at : null,
     orders_snapshot_at: row ? row.orders_at : null,
     ah_snapshots_kept: row ? row.ah_snapshots : 0,
+    polls,
     quota
   }, 200, origin);
 }
@@ -617,7 +623,7 @@ async function proxy(env, url, origin) {
   }
   await recordQuota(env, res.headers, now);
   if (res.status === 429) {
-    const wait = Number(res.headers.get("retry-after")) || 120;
+    const wait = Math.min(1800, Number(res.headers.get("retry-after")) || 120);
     await setMeta(env, "backoff_until", now + wait * 1000, now);
     return fallback(503, "Data is being refreshed. Please try again in a few minutes.", wait);
   }
@@ -639,8 +645,8 @@ async function runCron(env, scheduledTime) {
   const ordersEvery = intVar(keyed ? env.ORDERS_EVERY_MIN : env.ORDERS_EVERY_MIN_KEYLESS, keyed ? 10 : 60);
 
   await safe("status", () => pullStatus(env, now));
-  if (minute % ahEvery === 0) await safe("ah", () => pullBody(env, "/ah/items", "raw_ah", now, true));
-  if (minute % ordersEvery === 0) await safe("orders", () => pullBody(env, "/orders?limit=200", "raw_orders", now, false));
+  if (minute % ahEvery === 0) await polled(env, "ah", now, () => pullBody(env, "/ah/items", "raw_ah", now, true));
+  if (minute % ordersEvery === 0) await polled(env, "orders", now, () => pullBody(env, "/orders?limit=200", "raw_orders", now, false));
   await safe("rollup", () => rollup(env, now));
   await safe("cleanup", () => cleanup(env, now));
 }
@@ -652,6 +658,28 @@ async function safe(label, fn) {
   } catch (error) {
     console.error(label, "failed:", error && error.message);
   }
+}
+
+// Runs one poll and remembers how it went: poll_<name> = latest outcome, poll_<name>_ok = last time the source answered properly.
+async function polled(env, label, now, fn) {
+  let outcome;
+  try {
+    outcome = (await fn()) || "done";
+  } catch (error) {
+    outcome = "error: " + String((error && error.message) || error).slice(0, 180);
+  }
+  console.log(label, outcome);
+  const ok = outcome.startsWith("stored") || outcome.startsWith("unchanged");
+  const stamp = new Date(now).toISOString();
+  const statements = [
+    env.DB.prepare("INSERT OR REPLACE INTO app_meta (key, value, updated_at) VALUES (?1, ?2, ?3)")
+      .bind("poll_" + label, JSON.stringify({ at: now, outcome: outcome.slice(0, 200) }), stamp)
+  ];
+  if (ok) {
+    statements.push(env.DB.prepare("INSERT OR REPLACE INTO app_meta (key, value, updated_at) VALUES (?1, ?2, ?3)")
+      .bind("poll_" + label + "_ok", String(now), stamp));
+  }
+  try { await env.DB.batch(statements); } catch (error) { console.error("could not record poll outcome", error && error.message); }
 }
 
 function intVar(value, fallback) {
@@ -684,7 +712,9 @@ async function quotaGate(env, now, extraFloor = 0) {
     try {
       const quota = JSON.parse(meta.quota);
       const reserve = intVar(env.QUOTA_RESERVE, 300);
-      if (quota.month != null && quota.month <= reserve + extraFloor) return `monthly quota nearly used up (${quota.month} left)`;
+      // A reading older than 30 minutes is not trusted: if it blocked every request it could never be refreshed.
+      const fresh = quota.at && now - quota.at < 30 * 60000;
+      if (fresh && quota.month != null && quota.month <= reserve + extraFloor) return `monthly quota nearly used up (${quota.month} left)`;
     } catch { /* ignore a broken quota row */ }
   }
   return null;
@@ -720,7 +750,7 @@ async function pullBody(env, path, table, now, dedupe) {
   const res = await fetch(DONUT + path, { headers: donutHeaders(env), signal: AbortSignal.timeout(25000) });
   await recordQuota(env, res.headers, now);
   if (res.status === 429) {
-    const wait = Number(res.headers.get("retry-after")) || 120;
+    const wait = Math.min(1800, Number(res.headers.get("retry-after")) || 120);
     await setMeta(env, "backoff_until", now + wait * 1000, now);
     return `rate limited, backing off ${wait}s`;
   }
@@ -728,7 +758,7 @@ async function pullBody(env, path, table, now, dedupe) {
 
   const body = await res.text();
   if (body.length > MAX_BODY_CHARS) throw new Error(`${path} response too large (${body.length} chars)`);
-  if (body.charCodeAt(0) !== 123) throw new Error(`${path} did not return a JSON object`);
+  if (body.charCodeAt(0) !== 123) throw new Error(`${path} did not return a JSON object: ${body.slice(0, 80).replace(/\s+/g, " ")}`);
 
   const at = snapshotAt(body) ?? now;
   if (dedupe) {

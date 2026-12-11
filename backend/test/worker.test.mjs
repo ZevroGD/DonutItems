@@ -293,3 +293,61 @@ test("hourly stack history also skips uncorroborated suspicious listings", async
   const point = db.raw.prepare("SELECT low FROM stack_points WHERE item = 'minecraft:emerald' AND cls = 'single'").get();
   assert.equal(point.low, 99, "the lone 5 must not become the hour's low");
 });
+
+test("polls record how they went, and recover on their own when the source comes back", async () => {
+  const db = makeDb();
+  const e = env(db, { DONUT_API_KEY: "dk_test" });
+  const at = Math.floor(Date.now() / 300000) * 300000;        // a 5-minute boundary, so the AH poll is due
+  const run = async (when) => { let p; await worker.scheduled({ scheduledTime: when }, e, { waitUntil: (x) => { p = x; } }); await p; };
+  const polls = async () => (await (await worker.fetch(new Request("https://x.test/api/health"), e)).json()).polls;
+
+  globalThis.fetch = async () => new Response('{"error":"origin unreachable"}', { status: 502 });
+  await run(at);
+  let p = await polls();
+  assert.match(p.ah.outcome, /^error: .*HTTP 502/);
+  assert.equal(p.ah_ok, undefined, "no success has been recorded yet");
+
+  globalThis.fetch = async (url) => String(url).includes("/ah/items")
+    ? new Response(JSON.stringify({ items: [], snapshot: { at: at } }), { status: 200, headers: { "x-ratelimit-remaining-month": "24000" } })
+    : new Response("{}", { status: 200 });
+  await run(at + 300000);
+  p = await polls();
+  assert.match(p.ah.outcome, /^stored/);
+  assert.equal(p.ah_ok, at + 300000);
+
+  await run(at + 600000);                                     // same snapshot again
+  p = await polls();
+  assert.match(p.ah.outcome, /^unchanged/);
+});
+
+test("an old low quota reading cannot block polling forever, a fresh one still does", async () => {
+  const db = makeDb();
+  const e = env(db, { DONUT_API_KEY: "dk_test" });
+  const at = Math.floor(Date.now() / 300000) * 300000;
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; return new Response(JSON.stringify({ items: [], snapshot: { at } }), { status: 200 }); };
+  const run = async (when) => { let p; await worker.scheduled({ scheduledTime: when }, e, { waitUntil: (x) => { p = x; } }); await p; };
+  const setQuota = (q) => db.raw.prepare("INSERT OR REPLACE INTO app_meta (key,value,updated_at) VALUES ('quota',?,'x')").run(JSON.stringify(q));
+
+  setQuota({ month: 10, at });                                // nearly used up, and just now
+  await run(at);
+  const statusCalls = calls;                                  // the free /status request does not need the gate
+  assert.match(JSON.parse(db.raw.prepare("SELECT value FROM app_meta WHERE key='poll_ah'").get().value).outcome, /^skipped/);
+
+  setQuota({ month: 10, at: at - 3 * 3600000 });              // the same number, but hours old
+  await run(at + 300000);
+  assert.match(JSON.parse(db.raw.prepare("SELECT value FROM app_meta WHERE key='poll_ah'").get().value).outcome, /^stored/);
+  assert.ok(calls > statusCalls, "a probe request was allowed through");
+});
+
+test("a rate-limit pause is capped at 30 minutes", async () => {
+  const db = makeDb();
+  const e = env(db, { DONUT_API_KEY: "dk_test" });
+  const at = Math.floor(Date.now() / 300000) * 300000;
+  globalThis.fetch = async (url) => String(url).includes("/ah/items")
+    ? new Response("{}", { status: 429, headers: { "retry-after": "1200000" } })
+    : new Response("{}", { status: 200 });
+  let p; await worker.scheduled({ scheduledTime: at }, e, { waitUntil: (x) => { p = x; } }); await p;
+  const until = Number(db.raw.prepare("SELECT value FROM app_meta WHERE key='backoff_until'").get().value);
+  assert.ok(until - at <= 1800 * 1000, "capped, not 13 days");
+});
