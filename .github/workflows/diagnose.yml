@@ -1,0 +1,83 @@
+name: Diagnose
+# Runs when .github/diag-trigger changes. Reads state from the Worker, the database and the Donut API, then comments on the commit.
+on:
+  push:
+    branches: [mod]
+    paths: ['.github/diag-trigger']
+permissions:
+  contents: write
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      GH_TOKEN: ${{ github.token }}
+      WORKER: https://donutitems-api.parejekabs.workers.dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Collect
+        run: |
+          set +e
+          {
+            echo "Diagnostic at $(date -u +%FT%TZ)"
+            echo
+            echo "## Worker /api/health"
+            curl -s -m 25 -w '\nHTTP %{http_code}\n' "$WORKER/api/health" | head -c 1500
+            echo
+            echo "## Worker /v1/ah/items (headers only)"
+            curl -s -m 25 -I "$WORKER/v1/ah/items" | grep -i -E '^(HTTP|x-snapshot-at|content-length|x-cache|cf-ray)' 
+            echo
+            echo "## Donut API right now (one keyless request)"
+            curl -s -m 30 -D /tmp/h.txt -o /tmp/ah.json "https://api.donutapi.app/v1/ah/items"
+            grep -i -E '^(HTTP|x-ratelimit|retry-after)' /tmp/h.txt
+            python3 - <<'PY'
+          import json, time
+          try:
+              d = json.load(open('/tmp/ah.json'))
+              snap = d.get('snapshot', {})
+              at = snap.get('at')
+              print('snapshot:', snap)
+              if at:
+                  print('snapshot age (minutes): %.1f' % ((time.time()*1000 - at) / 60000))
+              print('items:', len(d.get('items', [])))
+          except Exception as e:
+              print('could not read answer:', e, open('/tmp/ah.json').read()[:300])
+          PY
+            echo
+            echo "## Donut API /status"
+            curl -s -m 20 "https://api.donutapi.app/v1/status" | head -c 700
+            echo
+            echo
+            echo "## Database"
+            ID=$(npx --yes wrangler@4 d1 list --json 2>/dev/null | python3 -c "import json,sys;print(next(x['uuid'] for x in json.load(sys.stdin) if x['name']=='donutitems-db'))")
+            sed -i "s/__D1_DATABASE_ID__/$ID/" wrangler.toml
+            q() { echo "-- $1"; npx wrangler@4 d1 execute donutitems-db --remote --json --command "$1" 2>&1 | python3 -c "
+          import sys, json
+          raw = sys.stdin.read()
+          try:
+              data = json.loads(raw)
+              for block in data:
+                  for row in block.get('results', []): print(row)
+                  m = block.get('meta', {})
+                  print('  rows_read=%s rows_written=%s' % (m.get('rows_read'), m.get('rows_written')))
+          except Exception:
+              print(raw[:600])
+          "; }
+            q "SELECT key, substr(value,1,160) AS value, updated_at FROM app_meta WHERE key IN ('quota','backoff_until','last_rollup_hour','last_cleanup_day') OR key LIKE 'proxy_%' OR key LIKE 'ingest_writes_%' ORDER BY updated_at DESC LIMIT 12"
+            q "SELECT COUNT(*) AS snapshots, MAX(at) AS newest_snapshot_at, MAX(polled_at) AS newest_poll_at, datetime(MAX(polled_at)/1000,'unixepoch') AS newest_poll_utc FROM raw_ah"
+            q "SELECT COUNT(*) AS snapshots, datetime(MAX(polled_at)/1000,'unixepoch') AS newest_poll_utc FROM raw_orders"
+            q "SELECT COUNT(*) AS candles, MAX(hour) AS newest_hour FROM candles"
+            echo
+            echo "## Deployments"
+            npx wrangler@4 deployments list 2>&1 | tail -n 14
+          } > report.txt 2>&1
+          {
+            echo '```'
+            sed -E 's/(dk_[A-Za-z0-9]+)/[key hidden]/g' report.txt | cut -c1-400 | head -n 130
+            echo '```'
+          } > comment.md
+          gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/comments" -F body=@comment.md > /dev/null
