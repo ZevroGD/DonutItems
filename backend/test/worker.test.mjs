@@ -351,3 +351,53 @@ test("a rate-limit pause is capped at 30 minutes", async () => {
   const until = Number(db.raw.prepare("SELECT value FROM app_meta WHERE key='backoff_until'").get().value);
   assert.ok(until - at <= 1800 * 1000, "capped, not 13 days");
 });
+
+test("an outage longer than the retention window cannot wipe the newest snapshots", async () => {
+  const db = makeDb();
+  const e = env(db, { DONUT_API_KEY: "dk_test" });
+  const now = Date.UTC(2026, 11, 12, 12, 0, 0);               // 12:00 UTC, after the daily cleanup hour
+  const H = 3600000;
+  const body = (n) => JSON.stringify({ items: [], snapshot: { at: n } });
+  for (const hoursAgo of [30, 25, 20, 19]) {
+    const at = now - hoursAgo * H;
+    db.raw.prepare("INSERT INTO raw_ah (at, polled_at, body) VALUES (?,?,?)").run(at, at, body(at));
+  }
+  globalThis.fetch = async () => { throw new Error("source is down"); };
+  let p; await worker.scheduled({ scheduledTime: now }, e, { waitUntil: (x) => { p = x; } }); await p;
+  const kept = db.raw.prepare("SELECT at FROM raw_ah ORDER BY at").all().map((r) => (now - r.at) / H);
+  assert.deepEqual(kept, [20, 19], "everything is older than 12 hours, but the newest two stay");
+  assert.equal((await worker.fetch(new Request("https://x.test/v1/ah/items"), e)).status, 200);
+});
+
+test("with no snapshot at all, the market list is rebuilt from the price history and marked as such", async () => {
+  const db = makeDb();
+  const e = env(db);
+  const hour = Math.floor(Date.now() / 3600000) - 30;
+  const candle = db.raw.prepare("INSERT INTO candles (item,hour,o,h,l,c,n) VALUES (?,?,?,?,?,?,?)");
+  candle.run("bone_meal", hour - 5, 100, 140, 90, 130, 140);      // an older candle for the same item
+  candle.run("bone_meal", hour, 130, 135, 128, 134.38, 142);      // the newest one is the last known price
+  candle.run("armor_stand", hour - 2, 430, 440, 420, 437.5, 99);
+
+  let res = await worker.fetch(new Request("https://x.test/v1/ah/items"), e);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("x-source"), "history");
+  const data = await res.json();
+  const byItem = Object.fromEntries(data.items.map((i) => [i.item, i]));
+  assert.equal(byItem.bone_meal.lowest_unit_price, 134.38, "the newest candle wins");
+  assert.equal(byItem.bone_meal.name, "Bone Meal");
+  assert.equal(byItem.bone_meal.listings, 142);
+  assert.equal(byItem.armor_stand.lowest_unit_price, 437.5);
+  assert.equal(data.snapshot.source, "history");
+  assert.equal(data.snapshot.at, hour * 3600000, "the timestamp is old, so the site shows its 'behind' banner");
+
+  db.raw.prepare("DELETE FROM candles").run();                    // served from the cache the second time
+  assert.equal((await worker.fetch(new Request("https://x.test/v1/ah/items"), e)).status, 200);
+
+  const at = Date.now();                                          // a real snapshot always wins over the fallback
+  db.raw.prepare("INSERT INTO raw_ah (at, polled_at, body) VALUES (?,?,?)").run(at, at, JSON.stringify({ items: [{ item: "x" }], snapshot: { at } }));
+  res = await worker.fetch(new Request("https://x.test/v1/ah/items"), e);
+  assert.equal(res.headers.get("x-source"), null);
+  assert.equal((await res.json()).items[0].item, "x");
+
+  assert.equal((await worker.fetch(new Request("https://x.test/v1/orders"), e)).status, 503, "orders have no fallback");
+});

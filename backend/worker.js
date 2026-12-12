@@ -225,8 +225,34 @@ async function health(env, origin) {
 
 async function latestBody(env, table, origin) {
   const row = await env.DB.prepare(`SELECT at, body FROM ${table} ORDER BY at DESC LIMIT 1`).first();
-  if (!row) return json({ error: "No data collected yet" }, 503, origin);
+  if (!row) return table === "raw_ah" ? await historyFallback(env, origin) : json({ error: "No data collected yet" }, 503, origin);
   return rawJson(row.body, origin, { "x-snapshot-at": String(row.at) });
+}
+
+function prettyName(id) {
+  return id.replace(/^minecraft:/, "").split("_").map((w) => (w ? w[0].toUpperCase() + w.slice(1) : w)).join(" ");
+}
+
+// Safety net: with no raw snapshot (for example after a long outage of the source), show the last known price of every
+// item from the hourly history. It is marked as coming from history, and its timestamp is old, so the site says it is behind.
+// The result is cached for an hour because building it reads the whole candle table.
+async function historyFallback(env, origin) {
+  const now = Date.now();
+  const cached = await env.DB.prepare("SELECT at, body FROM proxy_cache WHERE k = 'fallback:ah'").first();
+  if (cached && now - cached.at < HOUR_MS) return rawJson(cached.body, origin, { "x-source": "history" });
+  const rows = await env.DB.prepare(
+    "SELECT c.item AS item, c.c AS price, c.n AS n, c.hour AS hour FROM candles c JOIN " +
+    "(SELECT item, MAX(hour) AS h FROM candles GROUP BY item) m ON m.item = c.item AND m.h = c.hour"
+  ).all();
+  if (rows.results.length === 0) return json({ error: "No data collected yet" }, 503, origin);
+  let newest = 0;
+  const items = rows.results.map((r) => {
+    if (r.hour > newest) newest = r.hour;
+    return { item: r.item, name: prettyName(r.item), lowest_unit_price: r.price, listings: r.n, total_count: null, priced_at: null };
+  });
+  const body = JSON.stringify({ items, snapshot: { at: newest * HOUR_MS, source: "history", complete: false } });
+  await env.DB.prepare("INSERT OR REPLACE INTO proxy_cache (k, at, body) VALUES ('fallback:ah', ?1, ?2)").bind(now, body).run();
+  return rawJson(body, origin, { "x-source": "history" });
 }
 
 async function storedStatus(env, origin) {
@@ -811,8 +837,9 @@ async function cleanup(env, now) {
   const rawCutoff = now - intVar(env.RAW_KEEP_HOURS, 12) * HOUR_MS;
   const candleCutoff = Math.floor(now / HOUR_MS) - intVar(env.RETENTION_DAYS, 30) * 24;
   await env.DB.batch([
-    env.DB.prepare("DELETE FROM raw_ah WHERE at < ?1").bind(rawCutoff),
-    env.DB.prepare("DELETE FROM raw_orders WHERE at < ?1").bind(rawCutoff),
+    // Never delete the newest snapshots, however old: if the source is down for a day, they are all the site has.
+    env.DB.prepare("DELETE FROM raw_ah WHERE at < ?1 AND at NOT IN (SELECT at FROM raw_ah ORDER BY at DESC LIMIT 2)").bind(rawCutoff),
+    env.DB.prepare("DELETE FROM raw_orders WHERE at < ?1 AND at NOT IN (SELECT at FROM raw_orders ORDER BY at DESC LIMIT 2)").bind(rawCutoff),
     env.DB.prepare("DELETE FROM candles WHERE hour < ?1").bind(candleCutoff),
     env.DB.prepare("DELETE FROM proxy_cache WHERE at < ?1").bind(now - 2 * DAY_MS)
   ]);
