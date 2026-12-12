@@ -12,30 +12,30 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Read the OpenAPI file
+      - name: Read the official rules
         run: |
           set +e
-          curl -s -m 30 -o /tmp/doc.json "https://api.donutsmp.net/doc.json"
+          for site in rules tos; do
+            curl -s -L -m 30 -o /tmp/$site.html "https://$site.donutsmp.net/"
+          done
           python3 - <<'PY' > report.txt 2>&1
-          import json
-          d = json.load(open('/tmp/doc.json'))
-          print("title:", d['info'].get('title'), "| version:", d['info'].get('version'))
-          print("description:", d['info'].get('description'))
-          print()
-          for path, ops in []:
-              for method, op in ops.items():
-                  print(method.upper(), path, "-", op.get('summary') or op.get('description', '')[:100])
-                  for prm in op.get('parameters', []):
-                      print("   param:", prm.get('name'), "in", prm.get('in'), "|", prm.get('type') or prm.get('schema'), "|", (prm.get('description') or '')[:90], "| enum:", prm.get('enum'))
-                  r200 = op.get('responses', {}).get('200', {})
-                  print("   200:", json.dumps(r200.get('schema', r200))[:260])
-          print()
-          defs = d.get('definitions', {})
-          for name in ('ah.RequestBody', 'api.AhResponse', 'api.AhEntry', 'api.TransactionHistoryResponse', 'api.Transaction', 'api.Item'):
-              if name in defs: print("definition", name, json.dumps(defs[name])[:1500]); print()
-          for name in defs:
-              if name not in ('ah.RequestBody', 'api.AhResponse', 'api.TransactionHistoryResponse', 'api.Item') and any(k in name.lower() for k in ('ah', 'auction', 'transaction')):
-                  print("related definition", name, json.dumps(defs[name])[:900]); print()
+          import re, html
+          for site in ("rules", "tos"):
+              raw = open(f"/tmp/{site}.html", errors="ignore").read()
+              raw = re.sub(r"(?is)<(script|style).*?</\1>", " ", raw)
+              text = html.unescape(re.sub(r"<[^>]+>", "\n", raw))
+              lines = [re.sub(r"\s+", " ", l).strip() for l in text.split("\n")]
+              lines = [l for l in lines if l]
+              print(f"=== {site}.donutsmp.net: {len(lines)} text lines, {len(raw)} bytes of html")
+              hits = [i for i, l in enumerate(lines) if re.search(r"\b(mod|mods|client|clients|modified|hacked|api|third.party|overlay|minimap)\b", l, re.I)]
+              shown = set()
+              for i in hits:
+                  for j in range(max(0, i - 1), min(len(lines), i + 2)):
+                      if j not in shown:
+                          shown.add(j)
+              for j in sorted(shown)[:45]:
+                  print("  ", lines[j][:300])
+              print()
           PY
-          { echo '```'; cut -c1-420 report.txt | head -n 80; echo '```'; } > comment.md
+          { echo '```'; cut -c1-420 report.txt | head -n 110; echo '```'; } > comment.md
           gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/comments" -F body=@comment.md > /dev/null
