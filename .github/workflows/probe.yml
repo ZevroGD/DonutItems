@@ -12,32 +12,27 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Probe
+      - name: Read the OpenAPI file
         run: |
           set +e
-          {
-            echo "Probe at $(date -u +%FT%TZ) from a GitHub runner"
-            for url in \
-              "https://api.donutsmp.net/" \
-              "https://api.donutsmp.net/index.html" \
-              "https://api.donutsmp.net/doc.json" \
-              "https://api.donutsmp.net/v1/auction/list/1" \
-              "https://api.donutsmp.net/v1/auction/transactions/1" \
-              "https://api.donutsmp.net/v1/leaderboards/kills/1"; do
-              echo
-              echo "## GET $url"
-              curl -s -m 25 -D /tmp/h.txt -o /tmp/b.txt -w 'HTTP %{http_code}  (%{time_total}s)\n' "$url"
-              grep -i -E '^(server|content-type|www-authenticate|x-ratelimit[a-z-]*|retry-after|cf-ray):' /tmp/h.txt | head -6
-              echo "body: $(head -c 300 /tmp/b.txt | tr '\n' ' ')"
-            done
-            echo
-            echo "## donutapi.app for comparison"
-            curl -s -m 25 -o /tmp/b2.txt -w 'HTTP %{http_code}\n' "https://api.donutapi.app/v1/status"; head -c 200 /tmp/b2.txt
-            echo
-            echo "## official rules and docs pages"
-            for url in "https://rules.donutsmp.net/" "https://support.donutsmp.net/"; do
-              curl -s -m 25 -o /dev/null -w "$url -> HTTP %{http_code}\n" "$url"
-            done
-          } > report.txt 2>&1
-          { echo '```'; cut -c1-360 report.txt | head -n 90; echo '```'; } > comment.md
+          curl -s -m 30 -o /tmp/doc.json "https://api.donutsmp.net/doc.json"
+          python3 - <<'PY' > report.txt 2>&1
+          import json
+          d = json.load(open('/tmp/doc.json'))
+          print("title:", d['info'].get('title'), "| version:", d['info'].get('version'))
+          print("description:", d['info'].get('description'))
+          print()
+          for path, ops in d.get('paths', {}).items():
+              for method, op in ops.items():
+                  print(method.upper(), path, "-", op.get('summary') or op.get('description', '')[:100])
+                  for prm in op.get('parameters', []):
+                      print("   param:", prm.get('name'), "in", prm.get('in'), "|", prm.get('type') or prm.get('schema'), "|", (prm.get('description') or '')[:90], "| enum:", prm.get('enum'))
+                  r200 = op.get('responses', {}).get('200', {})
+                  print("   200:", json.dumps(r200.get('schema', r200))[:260])
+          print()
+          for name, schema in d.get('definitions', {}).items():
+              if any(k in name.lower() for k in ('auction', 'item', 'listing', 'transaction', 'seller')):
+                  print("definition", name, json.dumps(schema)[:700])
+          PY
+          { echo '```'; cut -c1-420 report.txt | head -n 80; echo '```'; } > comment.md
           gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/comments" -F body=@comment.md > /dev/null
