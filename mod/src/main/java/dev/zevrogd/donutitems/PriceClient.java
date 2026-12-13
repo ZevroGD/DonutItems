@@ -9,7 +9,6 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
@@ -20,7 +19,7 @@ final class PriceClient {
     private PriceClient() {}
 
     /** series: "api" (any stack, from the Donut API), "single", "full" or "bulk" (from mod users). */
-    static CompletableFuture<List<ChartMath.Point>> history(String item, int hours, String series) {
+    static CompletableFuture<ChartMath.Data> history(String item, int hours, String series) {
         String url = Config.get().apiBase() + "history?item=" + URLEncoder.encode(item, StandardCharsets.UTF_8)
                 + "&type=ah&hours=" + hours + ("api".equals(series) ? "" : "&series=" + series);
         HttpRequest request = HttpRequest.newBuilder(URI.create(url))
@@ -30,7 +29,7 @@ final class PriceClient {
                 .GET().build();
         return HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString()).thenApply(response -> {
             if (response.statusCode() != 200) throw new CompletionException(new IOException("HTTP " + response.statusCode()));
-            return ChartMath.parse(response.body());
+            return ChartMath.parseData(response.body());
         });
     }
 }

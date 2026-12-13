@@ -191,4 +191,32 @@ class CoreTest {
         assertEquals(List.of(), TextWrap.wrap(null, 10, w));
         assertEquals(List.of("one two three"), TextWrap.wrap("one  two\nthree", 20, w));
     }
+
+    @Test
+    void candlesParseOnlyWhenEveryPointHasThem() {
+        String full = "{\"points\":[{\"at\":1000,\"price\":5,\"o\":4,\"h\":6,\"l\":3,\"c\":5,\"n\":2},{\"at\":2000,\"price\":7,\"o\":5,\"h\":8,\"l\":5,\"c\":7,\"n\":null}]}";
+        var d = ChartMath.parseData(full);
+        assertEquals(2, d.points().size());
+        assertEquals(2, d.candles().size());
+        assertEquals(new ChartMath.Candle(1000, 4, 6, 3, 5), d.candles().get(0));
+        String plain = "{\"points\":[{\"at\":1000,\"price\":5,\"n\":2},{\"at\":2000,\"price\":7,\"n\":1}]}";
+        var p = ChartMath.parseData(plain);
+        assertEquals(2, p.points().size());
+        assertEquals(0, p.candles().size());
+        assertEquals(0, ChartMath.parseData(null).points().size());
+    }
+
+    @Test
+    void bucketsMergeCandlesAndNearestPicksTheClosestPoint() {
+        var cs = List.of(new ChartMath.Candle(1, 10, 12, 9, 11), new ChartMath.Candle(2, 11, 15, 10, 14),
+                new ChartMath.Candle(3, 14, 14, 8, 9), new ChartMath.Candle(4, 9, 10, 7, 8), new ChartMath.Candle(5, 8, 9, 6, 7));
+        var b = ChartMath.bucket(cs, 2);
+        assertEquals(2, b.size());
+        assertEquals(new ChartMath.Candle(1, 10, 15, 8, 9), b.get(0));
+        assertEquals(new ChartMath.Candle(4, 9, 10, 6, 7), b.get(1));
+        assertEquals(5, ChartMath.bucket(cs, 9).size());
+        var pts = List.of(new ChartMath.Point(0, 1), new ChartMath.Point(100, 2), new ChartMath.Point(200, 3));
+        assertEquals(2, ChartMath.nearest(pts, 120).price());
+        assertEquals(3, ChartMath.nearest(pts, 9999).price());
+    }
 }

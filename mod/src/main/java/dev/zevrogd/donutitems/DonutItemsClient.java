@@ -10,6 +10,7 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import com.mojang.logging.LogUtils;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.InteractionResult;
@@ -19,6 +20,7 @@ import net.minecraft.network.chat.Component;
 public final class DonutItemsClient implements ClientModInitializer {
     private static final org.slf4j.Logger LOG = LogUtils.getLogger();
     private static boolean noticeShown = false;
+    private static KeyMapping openKey;
 
     @Override
     public void onInitializeClient() {
@@ -27,6 +29,13 @@ public final class DonutItemsClient implements ClientModInitializer {
         LOG.info("[DonutItems] {} loaded on Minecraft {} (sharing={}, devMode={})", Versions.mod(), Versions.minecraft(), Config.get().share, Config.get().devMode);
 
         ClientTickEvents.END_CLIENT_TICK.register(AhCapture::tick);
+        openKey = Compat.openKey();
+        ClientTickEvents.END_CLIENT_TICK.register(mc -> {
+            while (openKey.consumeClick()) {
+                // Only from the game itself: never on top of a chest, chat or another menu.
+                if (mc.player != null && Compat.currentScreen(mc) == null) Compat.openScreen(mc, new MainScreen(null, MainScreen.Tab.OVERVIEW));
+            }
+        });
         UseBlockCallback.EVENT.register((player, world, hand, hitResult) -> {
             AhCapture.noteBlockUse();
             return InteractionResult.PASS;

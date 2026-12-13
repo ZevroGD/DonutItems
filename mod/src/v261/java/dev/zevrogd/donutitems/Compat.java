@@ -1,6 +1,10 @@
 package dev.zevrogd.donutitems;
 
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.blaze3d.platform.InputConstants;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.resources.Identifier;
 import java.util.ArrayList;
 import java.util.List;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
@@ -42,5 +46,11 @@ final class Compat {
 
     static String playerName(Minecraft mc) {
         return mc.getUser().getName();
+    }
+
+    /** The "open menu" key (default J). Shows up under Options > Controls > DonutItems, so it can be rebound. */
+    static KeyMapping openKey() {
+        KeyMapping.Category category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("donutitems", "main"));
+        return KeyMappingHelper.registerKeyMapping(new KeyMapping("key.donutitems.open", InputConstants.Type.KEYSYM, 74, category)); // 74 = GLFW_KEY_J
     }
 }

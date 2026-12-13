@@ -10,11 +10,17 @@ abstract class PaintScreen extends Screen {
         super(title);
     }
 
+    /** Where the pointer was when this frame was drawn (a finger tap counts on phones). */
+    protected int hoverX;
+    protected int hoverY;
+
     protected abstract void paint(Painter painter);
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         super.render(graphics, mouseX, mouseY, partialTick);
+        hoverX = mouseX;
+        hoverY = mouseY;
         paint(new Painter() {
             @Override
             public void fill(int x1, int y1, int x2, int y2, int argb) {
