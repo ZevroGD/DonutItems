@@ -148,6 +148,7 @@ final class MainScreen extends PaintScreen {
         shareButton = addRenderableWidget(Button.builder(shareLabel(), btn -> toggleShare()).bounds(cx, y, cw, 20).build());
         nameButton = addRenderableWidget(Button.builder(nameLabel(), btn -> {
             c.publicName = !c.publicName;
+            c.decided = true;
             c.save();
             nameButton.setMessage(nameLabel());
         }).bounds(cx, y + 26, cw, 20).build());
@@ -317,7 +318,7 @@ final class MainScreen extends PaintScreen {
         panel(p, cx, top, cx + cw, bodyBottom);
         int x = cx + 8;
         int y = top + 6;
-        y = drawWrapped(p, "Sharing is off by default. The anonymous ID is random and only its hash is stored by the server. Resetting it makes your earlier contributions unlinkable to this install.",
+        y = drawWrapped(p, "Sharing and the leaderboard name are on by default; turn them off here. The anonymous ID is random and only its hash is stored by the server. Resetting it makes your earlier contributions unlinkable to this install.",
                 x, y, cw - 16, MUTED, bodyBottom - LH);
         y += 4;
         y = drawWrapped(p, "Settings file: " + FabricLoader.getInstance().getConfigDir().resolve("donutitems").resolve("config.properties"),
@@ -333,7 +334,7 @@ final class MainScreen extends PaintScreen {
         panel(p, cx, bodyTop, cx + cw, bottom);
         String[] paragraphs = {
             "DonutItems is an unofficial, community-made mod. It is not affiliated with DonutSMP, Mojang or Microsoft. Check the server's rules about client mods before using it.",
-            "It reads the Auction House page you open with /ah and, if you turn sharing on, sends the listings you see to the DonutItems site so prices stay current.",
+            "It reads the Auction House page you open with /ah and, while sharing is on (the default), sends the listings you see to the DonutItems site so prices stay current.",
             "Commands: /donutitems (this menu), /donutitems chart [item], /donutitems status, /donutitems privacy, /donutitems dump.",
             "Design and testing by ZevroGD. The code was written with the AI assistant Claude.",
             "Site: zevrogd.github.io/DonutItems    Source: github.com/ZevroGD/DonutItems"

@@ -134,8 +134,7 @@ jobs:
             !mod/build/libs/*-sources.jar
 
   release:
-    # Only runs for a tag like mod-v0.2.0, after every version built (and passed its tests).
-    if: startsWith(github.ref, 'refs/tags/mod-v')
+    # Every successful push to mod (and every mod-v* tag) publishes the jars of all versions as a GitHub release.
     needs: build
     runs-on: ubuntu-latest
     steps:
@@ -144,16 +143,27 @@ jobs:
           path: jars
           pattern: donutitems-*
           merge-multiple: true
-      - name: Create the release
+      - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -e
+          rm -f jars/*-sources.jar
+          case "$GITHUB_REF" in
+            refs/tags/*) TAG="$GITHUB_REF_NAME"; TITLE="DonutItems mod ${GITHUB_REF_NAME#mod-v}" ;;
+            *) TAG="mod-b${GITHUB_SHA::7}"; TITLE="DonutItems mod build b${GITHUB_SHA::7}" ;;
+          esac
           cat > notes.md <<'NOTES'
           Pick the jar that matches your Minecraft version (26.1.x players use the 26.1.2 jar).
-          Needs Fabric Loader and Fabric API.
+          Needs Fabric Loader and Fabric API. Press J in game to open the menu (rebindable in Controls).
 
-          Sharing is OFF until you turn it on with `/donutitems`. `/donutitems privacy` lists exactly what is sent.
+          Sharing is ON by default: the Auction House pages you open are sent to the DonutItems site, and your Minecraft name
+          shows on its public leaderboard. Turn either off in `/donutitems` > Settings. `/donutitems privacy` lists exactly what is sent.
           The mod only reads the Auction House screen you open. It never clicks, pages or types for you.
           NOTES
-          gh release create "$GITHUB_REF_NAME" jars/*.jar --repo "$GITHUB_REPOSITORY" \
-            --title "DonutItems mod ${GITHUB_REF_NAME#mod-v}" --notes-file notes.md
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$TAG" jars/*.jar --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" jars/*.jar --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "$TITLE" --notes-file notes.md
+          fi

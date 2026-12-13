@@ -57,10 +57,15 @@ public final class DonutItemsClient implements ClientModInitializer {
     }
 
     private static void firstRunNotice(Minecraft mc) {
-        if (noticeShown || Config.get().decided || !DonutServer.isConnected(mc)) return;
+        Config c = Config.get();
+        if (noticeShown || c.noticeSeen || c.decided || c.devMode || !DonutServer.isConnected(mc)) return;
         noticeShown = true;
+        c.noticeSeen = true;
+        c.save();
         Compat.chat(mc, Component.literal(
-                "[DonutItems] Nothing is shared until you choose. Type /donutitems to set it up, or /donutitems privacy to see exactly what is sent."));
+                "[DonutItems] Sharing is ON: the Auction House pages you open are sent to the DonutItems site, and your Minecraft name shows on its public leaderboard."));
+        Compat.chat(mc, Component.literal(
+                "[DonutItems] Turn either off in /donutitems > Settings. /donutitems privacy lists exactly what is sent. This message is shown once."));
     }
 
     private static int openMenu(CommandContext<FabricClientCommandSource> ctx) {

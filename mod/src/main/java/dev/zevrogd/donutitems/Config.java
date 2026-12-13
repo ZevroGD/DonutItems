@@ -14,12 +14,14 @@ final class Config {
     static final String DEFAULT_ENDPOINT = "https://donutitems-api.parejekabs.workers.dev/v1/ingest";
     private static final Config INSTANCE = new Config();
 
-    /** Send Auction House listings to the DonutItems site. Off by default. */
-    volatile boolean share = false;
+    /** Send Auction House listings to the DonutItems site. On until the player chooses otherwise (opt-out). */
+    volatile boolean share = true;
     /** The player has been through the settings screen at least once. */
     volatile boolean decided = false;
-    /** Show the player's name on the public leaderboard. Off by default. */
-    volatile boolean publicName = false;
+    /** Show the player's name on the public leaderboard. On until the player chooses otherwise (opt-out). */
+    volatile boolean publicName = true;
+    /** The first-join notice about the two settings above has been shown once. */
+    volatile boolean noticeSeen = false;
     /** Random per-install id. Only its hash is stored by the server. */
     /**
      * Developer testing, set by hand in config.properties and read at startup only.
@@ -59,11 +61,13 @@ final class Config {
                 // fall back to defaults
             }
         }
-        c.share = Boolean.parseBoolean(p.getProperty("share", "false"));
         c.decided = Boolean.parseBoolean(p.getProperty("decided", "false"));
+        // Until the player changes a toggle in the menu, both are ON. Older files saved "false" before this was the default.
+        c.share = !c.decided || Boolean.parseBoolean(p.getProperty("share", "true"));
         c.devMode = Boolean.parseBoolean(p.getProperty("devMode", "false"));
         c.devGuards = Boolean.parseBoolean(p.getProperty("devGuards", "false"));
-        c.publicName = Boolean.parseBoolean(p.getProperty("publicName", "false"));
+        c.publicName = !c.decided || Boolean.parseBoolean(p.getProperty("publicName", "true"));
+        c.noticeSeen = Boolean.parseBoolean(p.getProperty("noticeSeen", "false"));
         String endpoint = p.getProperty("endpoint", DEFAULT_ENDPOINT).trim();
         c.endpoint = endpoint.startsWith("https://") ? endpoint : DEFAULT_ENDPOINT;
         String token = p.getProperty("token", "");
@@ -82,6 +86,7 @@ final class Config {
         p.setProperty("share", Boolean.toString(share));
         p.setProperty("decided", Boolean.toString(decided));
         p.setProperty("publicName", Boolean.toString(publicName));
+        p.setProperty("noticeSeen", Boolean.toString(noticeSeen));
         p.setProperty("devMode", Boolean.toString(devMode));
         p.setProperty("devGuards", Boolean.toString(devGuards));
         p.setProperty("token", token);

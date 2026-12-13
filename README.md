@@ -82,7 +82,7 @@ The initial Worker exposes only health and fixed diagnostic endpoints. It does n
 1. Install Fabric Loader, Fabric API and the mod jar, start the game once, then quit.
 2. In `config/donutitems/config.properties` set `devMode=true`. In this mode nothing is ever sent anywhere, and the checks that
    reject hand-made chests (opened by a block click, not 54 slots) are skipped so a test chest works.
-3. Start a singleplayer creative world and run `/donutitems`, then turn sharing ON.
+3. Start a singleplayer creative world and run `/donutitems`, sharing is ON by default, so just check it says ON.
 4. Rename a chest to `Auction (Page 1)` in an anvil and place it (the real title looks like that). Fill it with test items, for example
    `/give @s minecraft:emerald[lore=["$ 3.2K"]] 64` (the real screen shows just the price like this; the older `Price:` / `Seller:` / `Time Left:` format is understood too).
 5. Open the chest, then close it. `/donutitems status` says what the mod saw and why; after a few seconds
