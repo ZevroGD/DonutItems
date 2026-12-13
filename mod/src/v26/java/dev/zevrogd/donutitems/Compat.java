@@ -51,6 +51,14 @@ final class Compat {
     /** The "open menu" key (default J). Shows up under Options > Controls > DonutItems, so it can be rebound. */
     static KeyMapping openKey() {
         KeyMapping.Category category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("donutitems", "main"));
-        return KeyMappingHelper.registerKeyMapping(new KeyMapping("key.donutitems.open", InputConstants.Type.KEYSYM, 74, category)); // 74 = GLFW_KEY_J
+        return KeyMappingHelper.registerKeyMapping(new KeyMapping("key.donutitems.open", keyboardType(), 74, category)); // 74 = GLFW_KEY_J
+    }
+
+    /** 26.2 calls the keyboard key type KEYSYM, 26.3 calls it KEYBOARD, so it is found by name. */
+    private static InputConstants.Type keyboardType() {
+        for (InputConstants.Type type : InputConstants.Type.values()) {
+            if (type.name().equals("KEYSYM") || type.name().equals("KEYBOARD")) return type;
+        }
+        throw new IllegalStateException("No keyboard key type in this Minecraft version");
     }
 }
