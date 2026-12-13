@@ -115,8 +115,15 @@ jobs:
                 javap -p -cp "$MC" net.minecraft.client.gui.$C | grep -E ' (fill|drawString|text)\(' | head -n 12
               fi
             done
+            echo '--- key API'
+            IC=""
+            for J in $(find ~/.gradle/caches/fabric-loom -name '*.jar' 2>/dev/null); do
+              if unzip -l "$J" 2>/dev/null | grep -q 'com/mojang/blaze3d/platform/InputConstants.class'; then IC="$J"; break; fi
+            done
+            javap -p -cp "$IC" 'com.mojang.blaze3d.platform.InputConstants$Type' | head -n 14
+            javap -p -cp "$IC:$MC" net.minecraft.client.KeyMapping | grep -E 'KeyMapping\(|Category' | head -n 10
           } > inspect.txt 2>&1
-          { echo '```'; cut -c1-260 inspect.txt | head -n 70; echo '```'; } > comment2.md
+          { echo '```'; cut -c1-260 inspect.txt | head -n 100; echo '```'; } > comment2.md
           gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/comments" -F body=@comment2.md > /dev/null
       - name: Upload jar
         uses: actions/upload-artifact@v4
