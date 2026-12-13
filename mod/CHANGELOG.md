@@ -1,0 +1,27 @@
+# Changelog
+
+## 0.2.0 - 2026-12-13
+
+DonutItems is a client-side Fabric mod for DonutSMP. It reads the Auction House page you open and, while sharing is on,
+sends the listings to the DonutItems website so prices stay current. It also shows price charts in game.
+Works on Minecraft 1.21.11, 26.1.x, 26.2 and 26.3. Needs Fabric Loader and Fabric API.
+
+### Added
+- Reads the Auction House screen you open (title starts with "Auction", 54 slots) and sends the item, name and enchantments, count and price, plus seller and time left when the screen shows them.
+- Understands the current price-only tooltip (`$ 7.7K`) and the older `Price:` / `Seller:` / `Time Left:` format.
+- In-game menu with Overview, Chart, Settings, Privacy and About tabs. Open it with `/donutitems` or the J key (rebindable under Controls > DonutItems).
+- Price chart: `/donutitems chart [item]`, or the Chart tab, or the item in your hand. Series: any stack, full stack, single item. Ranges: 24H, 7D, 30D.
+- Point at the chart (or tap it on a phone) to read the exact price and time. Switch between a line and hourly candles (candles are available for the any-stack series).
+- Commands: `/donutitems status`, `privacy`, `settings`, `dump`, `selftest`.
+- Test mode (`devMode=true` in `config/donutitems/config.properties`): listings are written to `dryrun.log` and nothing is ever sent.
+
+### Privacy
+- Sharing and the leaderboard name are on by default. Both can be turned off in `/donutitems` > Settings. A one-time chat notice explains this on the first join.
+- With sharing off nothing is sent. With the leaderboard name off, no name is sent.
+- Your install is identified by a random id; the server stores only a hash of it. You can reset it in Settings.
+- `/donutitems privacy` lists exactly what is sent.
+- The mod only reads what the server already shows you. It never clicks, pages or types for you.
+
+### Known limits
+- Tested so far in single-player test mode. If the Auction House screen is not recognised on the live server, run `/donutitems dump` after closing it and report the result.
+- Unofficial and not affiliated with DonutSMP, Mojang or Microsoft. Check the server's rules about client mods; use at your own risk.
