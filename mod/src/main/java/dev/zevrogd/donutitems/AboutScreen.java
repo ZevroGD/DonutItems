@@ -1,6 +1,7 @@
 package dev.zevrogd.donutitems;
 
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.ConfirmLinkScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
@@ -12,7 +13,6 @@ final class AboutScreen extends PaintScreen {
     private final Screen parent;
     private int cx;
     private int cw;
-    private String message = "";
 
     AboutScreen(Screen parent) {
         super(Component.literal("About DonutItems"));
@@ -25,9 +25,10 @@ final class AboutScreen extends PaintScreen {
         cx = (this.width - cw) / 2;
         int half = (cw - 4) / 2;
         int y = this.height - 52;
-        addRenderableWidget(Button.builder(Component.literal("Copy GitHub link"), b -> message = Actions.copy(this.minecraft, GITHUB))
+        // Minecraft's own link screen asks first, then opens the browser; it also has a Copy Link button for devices that cannot open one.
+        addRenderableWidget(Button.builder(Component.literal("GitHub"), b -> ConfirmLinkScreen.confirmLinkNow(this, GITHUB))
                 .bounds(cx, y, half, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("Copy website link"), b -> message = Actions.copy(this.minecraft, SITE))
+        addRenderableWidget(Button.builder(Component.literal("Website"), b -> ConfirmLinkScreen.confirmLinkNow(this, SITE))
                 .bounds(cx + half + 4, y, half, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Back"), b -> onClose())
                 .bounds(this.width / 2 - 40, this.height - 28, 80, 20).build());
@@ -51,6 +52,5 @@ final class AboutScreen extends PaintScreen {
         for (String paragraph : paragraphs) {
             y = Ui.wrapped(p, paragraph, cx + 2, y, cw - 4, Ui.TEXT, this.height - 60) + 4;
         }
-        if (!message.isEmpty()) Ui.wrapped(p, message, cx, this.height - 64, cw, Ui.WARN, this.height - 56);
     }
 }
