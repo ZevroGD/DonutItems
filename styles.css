@@ -292,3 +292,7 @@ button:disabled{cursor:not-allowed;opacity:.55}
 .lb-name{font-weight:600;overflow:hidden;text-overflow:ellipsis}.lb-score{font:12px var(--mono);color:var(--green)}
 #page-contributors code{background:var(--panel2);border:1px solid var(--line);border-radius:5px;padding:1px 5px;font:11px var(--mono)}
 .series-row{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:6px 0 10px}.series-row .ranges{flex:none}.series-note{font-size:11px;line-height:1.45;max-width:520px}
+
+#page-overview .stats{grid-template-columns:repeat(3,minmax(0,1fr))}
+#page-overview .columns.lower{grid-template-columns:1fr}
+@media(max-width:700px){.sidebar nav{grid-template-columns:repeat(4,minmax(0,1fr))}}

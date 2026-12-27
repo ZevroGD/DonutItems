@@ -1,5 +1,5 @@
 name: Diagnose
-# Runs when .github/diag-trigger changes. Reads state from the Worker, the database and the Donut API, then comments on the commit.
+# Runs when .github/diag-trigger changes. Reads Worker and player-report database state, then comments on the commit.
 on:
   push:
     branches: [mod]
@@ -13,7 +13,7 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       GH_TOKEN: ${{ github.token }}
-      WORKER: https://donutitems-api.parejekabs.workers.dev
+      WORKER: https://donutitems-api.zevro.workers.dev
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -31,25 +31,8 @@ jobs:
             echo "## Worker /v1/ah/items (headers only)"
             curl -s -m 25 -I "$WORKER/v1/ah/items" | grep -i -E '^(HTTP|x-snapshot-at|content-length|x-cache|cf-ray)' 
             echo
-            echo "## Donut API right now (one keyless request)"
-            curl -s -m 30 -D /tmp/h.txt -o /tmp/ah.json "https://api.donutapi.app/v1/ah/items"
-            grep -i -E '^(HTTP|x-ratelimit|retry-after)' /tmp/h.txt
-            python3 - <<'PY'
-          import json, time
-          try:
-              d = json.load(open('/tmp/ah.json'))
-              snap = d.get('snapshot', {})
-              at = snap.get('at')
-              print('snapshot:', snap)
-              if at:
-                  print('snapshot age (minutes): %.1f' % ((time.time()*1000 - at) / 60000))
-              print('items:', len(d.get('items', [])))
-          except Exception as e:
-              print('could not read answer:', e, open('/tmp/ah.json').read()[:300])
-          PY
-            echo
-            echo "## Donut API /status"
-            curl -s -m 20 "https://api.donutapi.app/v1/status" | head -c 700
+            echo "## Current player reports"
+            curl -s -m 25 "$WORKER/v1/contributors?period=week&limit=5" | head -c 1000
             echo
             echo
             echo "## Database"
@@ -67,9 +50,10 @@ jobs:
           except Exception:
               print(raw[:600])
           "; }
-            q "SELECT key, substr(value,1,160) AS value, updated_at FROM app_meta WHERE key IN ('quota','backoff_until','last_rollup_hour','last_cleanup_day') OR key LIKE 'proxy_%' OR key LIKE 'ingest_writes_%' ORDER BY updated_at DESC LIMIT 12"
+            q "SELECT key, substr(value,1,160) AS value, updated_at FROM app_meta WHERE key IN ('last_rollup_hour','last_cleanup_day','poll_players') OR key LIKE 'ingest_writes_%' ORDER BY updated_at DESC LIMIT 12"
             q "SELECT COUNT(*) AS snapshots, MAX(at) AS newest_snapshot_at, MAX(polled_at) AS newest_poll_at, datetime(MAX(polled_at)/1000,'unixepoch') AS newest_poll_utc FROM raw_ah"
-            q "SELECT COUNT(*) AS snapshots, datetime(MAX(polled_at)/1000,'unixepoch') AS newest_poll_utc FROM raw_orders"
+            q "SELECT COUNT(*) AS active_listings, COUNT(DISTINCT item) AS items, MAX(last_seen) AS newest_report_at FROM listings_seen"
+            q "SELECT COUNT(*) AS contributors, COALESCE(SUM(reports_total),0) AS reports FROM contributors WHERE banned = 0"
             q "SELECT COUNT(*) AS candles, MAX(hour) AS newest_hour FROM candles"
             echo
             echo "## Deployments"

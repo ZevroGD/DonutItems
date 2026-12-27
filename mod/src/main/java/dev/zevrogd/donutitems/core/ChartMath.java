@@ -9,7 +9,7 @@ import java.util.regex.Pattern;
 public final class ChartMath {
     public record Point(long at, double price) {}
 
-    /** One hourly candle. Only the Donut API series carries these; mod series are plain points. */
+    /** One hourly candle from the combined player-reported market series. */
     public record Candle(long at, double o, double h, double l, double c) {}
 
     /** What one history response holds. {@code candles} is empty unless every point had open/high/low/close. */

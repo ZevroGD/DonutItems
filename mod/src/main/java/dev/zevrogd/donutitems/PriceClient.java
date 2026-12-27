@@ -18,7 +18,7 @@ final class PriceClient {
 
     private PriceClient() {}
 
-    /** series: "api" (any stack, from the Donut API), "single", "full" or "bulk" (from mod users). */
+    /** series: "api" (all reported listings), "single", "full" or "bulk" (mod reports). */
     static CompletableFuture<ChartMath.Data> history(String item, int hours, String series) {
         String url = Config.get().apiBase() + "history?item=" + URLEncoder.encode(item, StandardCharsets.UTF_8)
                 + "&type=ah&hours=" + hours + ("api".equals(series) ? "" : "&series=" + series);

@@ -1,36 +1,463 @@
-(()=>{"use strict";
-const WORKER="https://donutitems-api.parejekabs.workers.dev/v1", $=id=>document.getElementById(id);
-const S={items:[],orders:[],status:null,page:"overview",item:"",hours:24,priceChart:null,serverChart:null,chat:[],after:null,query:"",busy:false,last:0,lastStatus:0,marketPromise:null,statusPromise:null,historyRequest:0,listingsRequest:0,serverHistoryRequest:0};
-const pages={overview:["Overview","Market overview","MARKET INTELLIGENCE","A live snapshot of the DonutSMP economy."],market:["Auction house","Auction house","LIVE MARKET","Browse current listings and lowest known prices."],orders:["Buy orders","Buy orders","PLAYER DEMAND","Compare open buy orders across the market."],history:["Price history","Price history","MARKET ANALYTICS","Track how an item's lowest price changes over time."],server:["Server status","Server status","INFRASTRUCTURE","Monitor server availability and data collection."],chat:["Public chat","Public chat","COMMUNITY FEED","Search recent public chat messages."],contributors:["Contributors","Top contributors","COMMUNITY","The players who share Auction House data with the DonutItems mod."]};
-const n=v=>Number.isFinite(Number(v))?Number(v):0, fmt=v=>new Intl.NumberFormat("en-US",{maximumFractionDigits:2}).format(n(v)), cash=v=>v==null?"—":"$"+fmt(v), esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])), nice=id=>String(id||"Unknown").split(/[_:]/).filter(Boolean).map(x=>x[0].toUpperCase()+x.slice(1)).join(" "), name=x=>x.name||nice(x.item);
-const date=v=>{const d=new Date(Number(v));return v&&Number.isFinite(d.getTime())?d.toLocaleString([],{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"}):"—"}, ago=v=>{const t=Number(v);if(!v||!Number.isFinite(t))return"—";let m=Math.max(0,Math.floor((Date.now()-t)/60000));return m<1?"just now":m<60?m+"m ago":Math.floor(m/60)<24?Math.floor(m/60)+"h ago":Math.floor(m/1440)+"d ago"};
-function toast(t){$("toast").textContent=t;$("toast").classList.add("show");setTimeout(()=>$("toast").classList.remove("show"),2400)}
-function alertBox(t,m){$("notice-title").textContent=t;$("notice-text").textContent=m;$("notice").classList.remove("hidden")}
-function conn(ok,label){["side-dot","connection-dot"].forEach(id=>{$(id).className=ok?"ok":ok===false?"bad":""});$("side-state").textContent=label;}
+(() => {
+  "use strict";
 
-async function api(path){const r=await fetch(WORKER+path,{cache:"default",signal:AbortSignal.timeout(15000)});let d={};try{d=await r.json()}catch{}if(!r.ok){let message=d.error||"HTTP "+r.status;if(r.status===429){const wait=r.headers.get("retry-after");message="Too many requests."+(wait?" Try again in "+wait+" seconds.":" Try again in a moment.")}const e=new Error(message);e.status=r.status;throw e}return d}
-function settings(open){const modal=$("settings");modal.classList.toggle("open",open);modal.setAttribute("aria-hidden",String(!open));if(open){$("close-settings").focus()}else if(document.activeElement&&modal.contains(document.activeElement))$("open-settings").focus()}
+  const WORKER = "https://donutitems-api.zevro.workers.dev/v1";
+  const $ = (id) => document.getElementById(id);
+  const S = {
+    items: [],
+    page: "overview",
+    item: "",
+    hours: 24,
+    series: "api",
+    lbPeriod: "week",
+    priceChart: null,
+    busy: false,
+    last: 0,
+    listingsRequest: 0,
+    historyRequest: 0
+  };
+  const pages = {
+    overview: ["Overview", "Market overview", "PLAYER REPORTS", "Prices and listings shared by DonutItems players."],
+    market: ["Market", "Player-reported market", "ACTIVE REPORTS", "Browse current listings reported by players."],
+    history: ["Price history", "Player-reported history", "MARKET HISTORY", "Track reported prices by item and stack size."],
+    contributors: ["Leaders", "Top contributors", "COMMUNITY", "Players sharing Auction House reports through the DonutItems mod."]
+  };
+  const number = (value) => Number.isFinite(Number(value)) ? Number(value) : 0;
+  const fmt = (value) => new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(number(value));
+  const cash = (value) => value == null ? "—" : "$" + fmt(value);
+  const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  })[char]);
+  const nice = (id) => String(id || "Unknown").split(/[_:]/).filter(Boolean)
+    .map((word) => word[0].toUpperCase() + word.slice(1)).join(" ");
+  const itemName = (item) => item.name || nice(item.item);
+  const date = (value) => {
+    const parsed = new Date(Number(value));
+    return value && Number.isFinite(parsed.getTime())
+      ? parsed.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })
+      : "—";
+  };
+  const ago = (value) => {
+    const timestamp = Number(value);
+    if (!value || !Number.isFinite(timestamp)) return "—";
+    const minutes = Math.max(0, Math.floor((Date.now() - timestamp) / 60000));
+    if (minutes < 1) return "just now";
+    if (minutes < 60) return minutes + "m ago";
+    if (Math.floor(minutes / 60) < 24) return Math.floor(minutes / 60) + "h ago";
+    return Math.floor(minutes / 1440) + "d ago";
+  };
 
-function market(silent=false){if(S.marketPromise)return S.marketPromise;S.marketPromise=(async()=>{let d=await api("/ah/items");S.items=d.items||[];S.snap=d.snapshot||{};S.last=Date.now();render();$("updated").textContent=S.snap?.at?"Snapshot · "+ago(S.snap.at):"Updated just now";let stale=!!S.snap?.at&&Date.now()-S.snap.at>5400000;if(stale){alertBox("Waiting for player reports","No player using the DonutItems mod has reported new listings for a while. The last update was "+ago(S.snap.at)+". You are seeing that one, and this page keeps checking by itself.");S.staleShown=true}else if(S.staleShown){$("notice").classList.add("hidden");S.staleShown=false}conn(stale?null:true,stale?"Source is behind":"Live data");if(!stale&&!silent)toast("Market refreshed")})().finally(()=>{S.marketPromise=null});return S.marketPromise}
-function status(){S.lastStatus=Date.now();return Promise.resolve({})}
-function itemRow(x,full){let verified=!!x.priced_at,label=esc(name(x)),id=esc(x.item),price=cash(x.lowest_unit_price);return full?'<tr class="selectable-row" data-item="'+id+'" tabindex="0"><td><b class="item-name">'+label+'</b><small class="item-id">'+id+'</small></td><td class="price market-price">'+price+'</td><td>'+fmt(x.listings)+'</td><td>'+fmt(x.total_count)+'</td><td><span class="source '+(verified?"":"partial")+'">'+(verified?"SEARCHED IN GAME":"SNAPSHOT ESTIMATE")+'</span></td><td><button class="link" data-item="'+id+'">Offers ↗</button></td></tr>':'<tr><td><b class="item-name">'+label+'</b><small class="item-id">'+id+'</small></td><td>'+fmt(x.listings)+'</td><td class="price market-price">'+price+'</td><td><span class="source '+(verified?"":"partial")+'">'+(verified?"SEARCHED":"ESTIMATE")+'</span></td></tr>'}
-function swapList(el,html){if(el.innerHTML===html)return;try{el.getAnimations().forEach(animation=>animation.cancel())}catch(e){}el.style.opacity="1";el.style.transform="none";el.innerHTML=html;if(el.animate&&!window.matchMedia("(prefers-reduced-motion: reduce)").matches){el.animate([{opacity:.55,transform:"translateY(3px)"},{opacity:1,transform:"translateY(0)"}],{duration:190,easing:"cubic-bezier(.2,.75,.25,1)"})}}
-function animateNumber(el,value){if(!el||value==null||!Number.isFinite(Number(value)))return;const target=Math.round(Number(value)),current=Number((el.textContent||"").replace(/[^0-9.-]/g,""));if(!Number.isFinite(current)||!el.textContent||el.textContent==="—"){el.textContent=fmt(target);return}if(current===target)return;if(window.matchMedia("(prefers-reduced-motion: reduce)").matches){el.textContent=fmt(target);return}if(el._countFrame)cancelAnimationFrame(el._countFrame);const start=current,delta=target-start,duration=Math.min(1100,Math.max(420,Math.abs(delta)*2)),began=performance.now();const tick=now=>{const t=Math.min(1,(now-began)/duration),ease=1-Math.pow(1-t,3);el.textContent=fmt(Math.round(start+delta*ease));if(t<1)el._countFrame=requestAnimationFrame(tick);else{el.textContent=fmt(target);el._countFrame=0}};el._countFrame=requestAnimationFrame(tick)}
-function render(){let a=S.items;animateNumber($("s-items"),a.length);animateNumber($("s-listings"),a.reduce((v,x)=>v+n(x.listings),0));animateNumber($("s-count"),a.reduce((v,x)=>v+n(x.total_count),0));swapList($("popular"),a.slice().sort((x,y)=>n(y.listings)-n(x.listings)).slice(0,8).map(x=>itemRow(x,false)).join("")||'<tr><td colspan="4" class="empty">No market data.</td></tr>');marketRows();picker();swapList($("recent"),a.filter(x=>x.priced_at).sort((x,y)=>n(y.priced_at)-n(x.priced_at)).slice(0,6).map(x=>'<div class="compact-item" data-item="'+esc(x.item)+'"><span><b class="item-name">'+esc(name(x))+'</b><small class="item-id">'+esc(x.item)+'</small></span><span class="price">'+cash(x.lowest_unit_price)+'</span></div>').join("")||'<div class="empty">No searched items yet.</div>')}
-function marketRows(){let q=$("market-search").value.toLowerCase(),s=$("market-sort").dataset.value,a=S.items.filter(x=>(x.item+" "+name(x)).toLowerCase().includes(q));a.sort((x,y)=>s==="price-asc"?n(x.lowest_unit_price)-n(y.lowest_unit_price):s==="price-desc"?n(y.lowest_unit_price)-n(x.lowest_unit_price):s==="listings"?n(y.listings)-n(x.listings):s==="quantity"?n(y.total_count)-n(x.total_count):name(x).localeCompare(name(y)));$("market-count").textContent=fmt(a.length)+" items";swapList($("market-rows"),a.slice(0,500).map(x=>itemRow(x,true)).join("")||'<tr><td colspan="6" class="empty">No matching items.</td></tr>');$("market-foot").textContent=a.length>500?"Showing 500 results. Refine search.":(S.snap?.at?"Latest snapshot: "+date(S.snap.at)+" · "+ago(S.snap.at):"Snapshot time unavailable")+(S.snap?.complete===false?" · partial scan":"") }
-function renderStatus(){let s=S.status||{},bots=s.bots||[],summary=s.bots_summary||{},state=summary.state||(bots.length?(bots.every(b=>b.online)?"operational":bots.some(b=>b.online)?"degraded":"major_outage"):"unknown"),on=state==="operational",servers=Array.isArray(s.donutsmp)?s.donutsmp:[],mainServer=servers.find(x=>x.id==="main")||servers[0],players=mainServer?.players_online??s.players_online??s.players??s.server?.players,ah=s.ah?.ts||S.snap?.at,ord=s.orders?.ts;const put=(id,value)=>{const el=$(id);if(el)el.textContent=value};if(players==null)put("s-players","—");else animateNumber($("s-players"),players);put("s-player-meta",mainServer?(mainServer.online===false?"Server offline":(mainServer.latency_ms!=null?"Online · "+fmt(mainServer.latency_ms)+" ms":"Online · live count")):"Waiting for server status");put("server-tag",state==="operational"?"OPERATIONAL":state==="degraded"?"DEGRADED":state==="major_outage"?"OUTAGE":"UNKNOWN");const tag=$("server-tag");if(tag)tag.className="tag "+(on?"online":state==="degraded"?"partial":"offline");put("server-state",state==="operational"?"All collectors online":state==="degraded"?"Some collectors unavailable":state==="major_outage"?"Collectors offline":"No collector status");put("server-detail",summary.total!=null?fmt(summary.online||0)+" of "+fmt(summary.total)+" collectors online · unofficial API status":"Independent API collector status, not an official server status feed.");put("server-players",players==null?"—":fmt(players));put("server-ah",ago(ah));put("server-orders",ago(ord));put("detail-state",on?"Online":bots.length?"Degraded":"Unknown");put("detail-players",players==null?"—":fmt(players));put("detail-ah-age",ago(ah));put("detail-orders-age",ago(ord));put("detail-ah-time",date(ah));put("detail-orders-time",date(ord));const table=$("bots");if(table)table.innerHTML=bots.map(b=>'<tr><td>'+esc(b.name)+'</td><td>'+esc(b.state||"unknown")+'</td><td><span class="source '+(b.online?"":"partial")+'">'+(b.online?"ONLINE":"OFFLINE")+'</span></td></tr>').join("")||'<tr><td colspan="3" class="empty">No bot details returned.</td></tr>'}
-async function orders(){$("order-rows").classList.add("is-refreshing");try{let d=await api("/orders?limit=200");S.orders=d.orders||[];orderRows()}catch(e){swapList($("order-rows"),'<tr><td colspan="5" class="empty">'+esc(e.message)+'</td></tr>')}finally{$("order-rows").classList.remove("is-refreshing")}}
-function orderRows(){let q=$("orders-search").value.toLowerCase(),s=$("orders-sort").dataset.value,a=S.orders.filter(x=>(x.item+" "+(x.name||nice(x.item))).toLowerCase().includes(q));a.sort((x,y)=>s==="price-asc"?n(x.price_each)-n(y.price_each):s==="wanted"?n(y.wanted)-n(x.wanted):n(y.price_each)-n(x.price_each));$("orders-count").textContent=fmt(a.length)+" orders";swapList($("order-rows"),a.map(o=>{let p=n(o.wanted)?Math.min(100,n(o.delivered)/n(o.wanted)*100):0;return'<tr><td><b class="item-name">'+esc(o.name||nice(o.item))+'</b><small class="item-id">'+esc(o.item)+'</small></td><td class="price">'+cash(o.price_each)+'</td><td>'+fmt(o.wanted)+'</td><td>'+fmt(o.delivered)+'</td><td><div class="progress" style="width:90px;margin:0"><i style="width:'+p+'%"></i></div><small>'+p.toFixed(1)+'%</small></td></tr>'}).join("")||'<tr><td colspan="5" class="empty">No matching orders.</td></tr>')}
-function picker(){let q=$("history-search").value.toLowerCase(),a=S.items.filter(x=>(x.item+" "+name(x)).toLowerCase().includes(q)).slice(0,100);$("history-items").innerHTML=a.map(x=>'<div class="picker-item '+(S.item===x.item?"selected":"")+'" data-item="'+esc(x.item)+'"><span><strong>'+esc(name(x))+'</strong><small>'+esc(x.item)+'</small></span><em>'+cash(x.lowest_unit_price)+'</em></div>').join("")||'<div class="empty">No matching items.</div>'}
-async function choose(id){S.item=id;$("history-title").textContent=name(S.items.find(x=>x.item===id)||{item:id});$("history-sub").textContent=id+" · Latest available auction-house snapshot";picker();nav("history");await Promise.all([history(),listings()])}
-async function listings(){if(!S.item)return;const request=++S.listingsRequest,item=S.item;$("listing-meta").textContent="Updating offers…";$("listing-rows").classList.add("is-refreshing");try{let d=await api("/ah?item="+encodeURIComponent(item)+"&limit=45");if(request!==S.listingsRequest||item!==S.item)return;let a=d.listings||[];$("listing-meta").textContent=(d.snapshot?.source==="search"?"Direct in-game search":"Auction house sweep")+" · "+date(d.snapshot?.at);swapList($("listing-rows"),a.map(x=>'<tr><td><b class="item-name">'+esc(x.name||nice(x.item))+'</b></td><td>'+fmt(x.count)+'</td><td class="price">'+cash(x.price)+'</td><td class="price">'+cash(x.unit_price)+'</td></tr>').join("")||'<tr><td colspan="4" class="empty">No offers returned for this item.</td></tr>')}catch(e){if(request!==S.listingsRequest||item!==S.item)return;$("listing-meta").textContent="Request failed";swapList($("listing-rows"),'<tr><td colspan="4" class="empty">'+esc(e.message)+'</td></tr>')}finally{if(request===S.listingsRequest)$("listing-rows").classList.remove("is-refreshing")}}
-async function history(){if(!S.item)return;const request=++S.historyRequest,item=S.item;$("chart-empty").style.display="grid";$("chart-empty").textContent="Loading price history…";try{let d=await api("/history?item="+encodeURIComponent(item)+"&type=ah&hours="+S.hours+(S.series&&S.series!=="api"?"&series="+S.series:""));if(request!==S.historyRequest||item!==S.item)return;let p=d.points||[],last=p.at(-1)?.price,first=p[0]?.price,change=first&&last!=null?(last-first)/first*100:null;$("history-price").textContent=cash(last);$("history-points").textContent=fmt(p.length);$("history-change").textContent=change==null?"—":(change>0?"+":"")+change.toFixed(2)+"%";$("history-change").style.color=change==null?"var(--text)":change>0?"var(--red)":"var(--green)";$("chart-empty").style.display=p.length?"none":"grid";if(!p.length)$("chart-empty").textContent=S.series&&S.series!=="api"?"No mod data for this item yet. Stack prices come from players using the DonutItems mod.":"No history for this item and time range yet.";if(S.priceChart)S.priceChart.destroy();if(p.length&&!window.Chart){$("chart-empty").style.display="grid";$("chart-empty").textContent="Chart library unavailable. Reload the page to try again."}if(window.Chart&&p.length)S.priceChart=new Chart($("price-chart"),{type:"line",data:{labels:p.map(x=>S.hours>24?new Date(x.at).toLocaleString([],{month:"short",day:"numeric",hour:"2-digit"}):new Date(x.at).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})),datasets:[{data:p.map(x=>x.price),borderColor:"#b7ef72",backgroundColor:"rgba(183,239,114,.1)",fill:true,tension:.28,pointRadius:2,borderWidth:2}]},plugins:[{id:"priceCrosshair",afterDraw(chart){const active=chart.tooltip?._active||[];if(!active.length)return;const x=active[0].element.x,ctx=chart.ctx,area=chart.chartArea;ctx.save();ctx.beginPath();ctx.setLineDash([4,4]);ctx.moveTo(x,area.top);ctx.lineTo(x,area.bottom);ctx.lineWidth=1.5;ctx.strokeStyle="#d6ff9b";ctx.shadowColor="rgba(183,239,114,.45)";ctx.shadowBlur=5;ctx.stroke();ctx.restore();}}],options:{responsive:true,maintainAspectRatio:false,interaction:{mode:"nearest",intersect:false,axis:"x"},plugins:{legend:{display:false},tooltip:{mode:"nearest",intersect:false,displayColors:false,backgroundColor:"#10170f",borderColor:"#789b50",borderWidth:1,titleColor:"#eaf5df",bodyColor:"#c9f58d",padding:11,cornerRadius:8,callbacks:{label:c=>"  "+cash(c.raw)}}},scales:{x:{grid:{color:"#293329"},ticks:{color:"#84917e",maxTicksLimit:7}},y:{grid:{color:"#293329"},ticks:{color:"#84917e",callback:v=>"$"+fmt(v)}}}}})}catch(e){if(request!==S.historyRequest||item!==S.item)return;if(S.priceChart){S.priceChart.destroy();S.priceChart=null}$("chart-empty").style.display="grid";$("chart-empty").textContent=e.message}}
-async function serverHistory(){const request=++S.serverHistoryRequest;let hours=$("server-hours").value;$("server-chart-empty").textContent="Loading…";$("server-chart-empty").style.display="grid";try{let d=await api("/status/history?hours="+hours);if(request!==S.serverHistoryRequest)return;let s=d.servers?.find(x=>x.id==="main")||d.servers?.[0],p=s?.points||[];$("server-chart-empty").style.display=p.length?"none":"grid";if(!p.length)$("server-chart-empty").textContent="No server history available.";if(S.serverChart)S.serverChart.destroy();if(p.length&&!window.Chart){$("server-chart-empty").style.display="grid";$("server-chart-empty").textContent="Chart library unavailable. Reload the page to try again."}if(window.Chart&&p.length)S.serverChart=new Chart($("server-chart"),{type:"line",data:{labels:p.map(x=>new Date(x.at).toLocaleString([],{month:"short",day:"numeric",hour:"2-digit"})),datasets:[{label:"Players",data:p.map(x=>x.players),borderColor:"#b7ef72",tension:.25,yAxisID:"y"},{label:"Latency ms",data:p.map(x=>x.latency_ms),borderColor:"#e5ad68",tension:.25,yAxisID:"y1"}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:"#aab6a2",boxWidth:10}}},scales:{x:{grid:{color:"#293329"},ticks:{color:"#84917e",maxTicksLimit:8}},y:{grid:{color:"#293329"},ticks:{color:"#84917e"}},y1:{position:"right",grid:{drawOnChartArea:false},ticks:{color:"#c59a69"}}}}})}catch(e){if(request!==S.serverHistoryRequest)return;$("server-chart-empty").style.display="grid";$("server-chart-empty").textContent=e.message}}
-async function chat(more=false){let q=$("chat-search").value.trim();if(q!==S.query){S.chat=[];S.after=null;S.query=q;more=false}let p=new URLSearchParams({limit:"50"});if(q)p.set("q",q);if(more&&S.after)p.set("after",S.after);if(!more)$("chat-feed").innerHTML='<div class="empty">Loading…</div>';const button=$("chat-more");if(more){button.disabled=true;button.textContent="Loading…"}try{let d=await api("/chat?"+p),messages=d.messages||[];S.chat=more?S.chat.concat(messages):messages;S.after=d.latest_id??S.after;$("chat-feed").innerHTML=S.chat.map(m=>'<div class="message"><small>'+esc(date(m.at))+' · Anonymous '+esc(String(m.author??"player").slice(0,10))+'</small><p>'+esc(m.text||"") +'</p></div>').join("")||'<div class="empty">No messages found.</div>';button.disabled=!S.after||messages.length===0;button.textContent=messages.length===0&&more?"No newer messages":"Load newer"}catch(e){if(!more)$("chat-feed").innerHTML='<div class="empty">'+esc(e.message)+'</div>';button.disabled=false;button.textContent="Retry"}finally{if(button.textContent==="Loading…")button.textContent="Load newer"}}
-async function contributors(){const box=$("lb-rows"),totals=$("lb-totals"),period=S.lbPeriod||"week";box.innerHTML='<div class="empty">Loading…</div>';try{const r=await fetch(WORKER+"/contributors?period="+period+"&limit=25"),d=await r.json();if(!r.ok)throw new Error(d.error||"HTTP "+r.status);const t=d.totals||{};totals.textContent=fmt(t.contributors)+" contributors · "+fmt(t.active_24h)+" active in the last 24h · "+fmt(t.reports)+" listings shared";box.innerHTML=d.leaders.length?d.leaders.map(x=>'<div class="lb-row"><b class="lb-rank">'+x.rank+'</b><span class="lb-name">'+esc(x.name)+'</span><span class="lb-score">'+fmt(x.reports)+'</span></div>').join(""):'<div class="empty">No public contributors yet. Be the first.</div>'}catch(e){box.innerHTML='<div class="empty">Could not load the leaderboard: '+esc(e.message)+'</div>'}}
-function nav(p){if(!pages[p])return;S.page=p;document.title=pages[p][1]+" · DonutItems";document.querySelectorAll(".page").forEach(x=>x.classList.toggle("active",x.id==="page-"+p));document.querySelectorAll(".nav").forEach(x=>x.classList.toggle("active",x.dataset.page===p));$("crumb").textContent=pages[p][0];$("title").textContent=pages[p][1];$("eyebrow").textContent=pages[p][2];$("subtitle").textContent=pages[p][3];if(p==="orders"&&!S.orders.length)orders();if(p==="server"&&!S.serverChart)serverHistory();if(p==="chat"&&!S.chat.length)chat();if(p==="contributors")contributors();if(p==="history")picker();scrollTo({top:0,behavior:"smooth"})}
-async function refresh(){if(S.busy)return;S.busy=true;$("refresh").classList.add("spinning");$("refresh").setAttribute("aria-label","Refreshing market data");$("notice").classList.add("hidden");try{await market(true);await status();if(S.page==="orders")await orders();if(S.page==="history"&&S.item)await Promise.all([history(),listings()]);if(S.page==="server")await serverHistory();if(S.page==="chat")await chat();toast("Data refreshed")}catch(e){alertBox("Refresh failed",e.message)}finally{S.busy=false;$("refresh").classList.remove("spinning");$("refresh").setAttribute("aria-label","Refresh market data")}}
-document.querySelectorAll(".nav").forEach(b=>b.addEventListener("click",()=>nav(b.dataset.page)));document.querySelectorAll("[data-go]").forEach(b=>b.addEventListener("click",()=>nav(b.dataset.go)));
-document.addEventListener("keydown",e=>{if(e.key==="Escape"&&$("settings").classList.contains("open"))settings(false);if(e.key==="Tab"&&$("settings").classList.contains("open")){const modal=$("settings"),items=[...modal.querySelectorAll('button:not([disabled]),input:not([disabled]),a[href]')];if(!items.length)return;const first=items[0],last=items[items.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}}});$("open-settings").onclick=()=>settings(true);$("close-settings").onclick=()=>settings(false);$("settings").onclick=e=>{if(e.target===$("settings"))settings(false)};$("notice-close").onclick=()=>$("notice").classList.add("hidden");$("refresh").onclick=refresh;$("market-refresh").onclick=()=>market().catch(e=>alertBox("Market refresh failed",e.message));$("market-search").oninput=marketRows;document.querySelectorAll(".custom-select").forEach(root=>{const trigger=root.querySelector(".sort-trigger"),menu=root.querySelector(".sort-menu");trigger.onclick=()=>{const open=!root.classList.contains("open");document.querySelectorAll(".custom-select.open").forEach(x=>{x.classList.remove("open");x.querySelector(".sort-trigger").setAttribute("aria-expanded","false")});root.classList.toggle("open",open);trigger.setAttribute("aria-expanded",String(open));if(open)menu.querySelector("[aria-selected=true]")?.focus()};menu.onkeydown=e=>{const options=[...menu.querySelectorAll("[role=option]")],index=options.indexOf(document.activeElement);let next=null;if(e.key==="ArrowDown")next=options[Math.min(options.length-1,index+1)];else if(e.key==="ArrowUp")next=options[Math.max(0,index-1)];else if(e.key==="Home")next=options[0];else if(e.key==="End")next=options.at(-1);else if(e.key==="Escape"){root.classList.remove("open");trigger.setAttribute("aria-expanded","false");trigger.focus()}if(next){e.preventDefault();next.focus()}};menu.onclick=e=>{const option=e.target.closest("[data-value]");if(!option)return;root.dataset.value=option.dataset.value;trigger.innerHTML=esc(option.textContent)+' <svg class="chevron-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';menu.querySelectorAll("[role=option]").forEach(x=>x.setAttribute("aria-selected",String(x===option)));root.classList.remove("open");trigger.setAttribute("aria-expanded","false");trigger.focus();if(root.id==="market-sort")marketRows();else orderRows()}});document.addEventListener("click",e=>{if(!e.target.closest(".custom-select"))document.querySelectorAll(".custom-select.open").forEach(x=>{x.classList.remove("open");x.querySelector(".sort-trigger").setAttribute("aria-expanded","false")})});$("orders-search").oninput=orderRows;$("orders-refresh").onclick=orders;$("status-refresh").onclick=()=>status().then(()=>toast("Status refreshed")).catch(e=>alertBox("Status unavailable",e.message));$("history-search").oninput=picker;$("history-items").onclick=e=>{let x=e.target.closest("[data-item]");if(x)choose(x.dataset.item)};$("market-rows").onclick=e=>{let x=e.target.closest("[data-item]");if(x)choose(x.dataset.item)};$("popular").onclick=e=>{let id=e.target.closest("tr")?.querySelector(".item-id")?.textContent;if(id)choose(id)};$("recent").onclick=e=>{let x=e.target.closest("[data-item]");if(x)choose(x.dataset.item)};document.querySelectorAll("[data-hours]").forEach(b=>b.onclick=()=>{document.querySelectorAll("[data-hours]").forEach(x=>x.classList.toggle("selected",x===b));S.hours=Math.min(720,Number(b.dataset.hours));history()});$("server-hours").onchange=serverHistory;$("chat-refresh").onclick=()=>chat();$("chat-search").onkeydown=e=>{if(e.key==="Enter")chat()};$("chat-more").onclick=()=>chat(true);document.querySelectorAll("[data-series]").forEach(b=>b.onclick=()=>{S.series=b.dataset.series;document.querySelectorAll("[data-series]").forEach(x=>x.classList.toggle("selected",x===b));$("series-note").textContent={api:"Lowest price per item from the Donut API. It mixes single items with full stacks, so one cheap single item can pull it down.",full:"Lowest unit price for full stacks, from listings reported by DonutItems mod users. Only items they have looked at appear.",single:"Lowest unit price for single items, from listings reported by DonutItems mod users. Only items they have looked at appear."}[S.series];history()});document.querySelectorAll("[data-lb]").forEach(b=>b.onclick=()=>{S.lbPeriod=b.dataset.lb;document.querySelectorAll("[data-lb]").forEach(x=>x.classList.toggle("selected",x===b));contributors()});
-try{localStorage.removeItem("donutitems_key");sessionStorage.removeItem("donutitems_key")}catch{}conn(null,"Connecting…");market(true).catch(e=>{conn(false,"API unavailable");$("updated").textContent="API unavailable";alertBox("Could not load market data",e.message)});status().catch(()=>{});setInterval(()=>{if(document.hidden||S.busy)return;const now=Date.now(),marketInterval=120000;if(now-S.last>=marketInterval)market(true).catch(()=>{});if(now-S.lastStatus>=120000)status().catch(()=>{})},60000);document.addEventListener("visibilitychange",()=>{if(!document.hidden){const interval=120000;if(Date.now()-S.last>=interval)refresh();else if(Date.now()-S.lastStatus>=120000)status().catch(()=>{})}});
+  function alertBox(title, message) {
+    $("notice-title").textContent = title;
+    $("notice-text").textContent = message;
+    $("notice").classList.remove("hidden");
+  }
+
+  function toast(message) {
+    $("toast").textContent = message;
+    $("toast").classList.add("show");
+    setTimeout(() => $("toast").classList.remove("show"), 2400);
+  }
+
+  function connection(ok, label) {
+    ["side-dot", "connection-dot"].forEach((id) => {
+      $(id).className = ok ? "ok" : ok === false ? "bad" : "";
+    });
+    $("side-state").textContent = label;
+  }
+
+  async function api(path) {
+    const response = await fetch(WORKER + path, { cache: "no-store", signal: AbortSignal.timeout(15000) });
+    let data = {};
+    try { data = await response.json(); } catch {}
+    if (!response.ok) {
+      const error = new Error(data.error || "HTTP " + response.status);
+      error.status = response.status;
+      throw error;
+    }
+    return data;
+  }
+
+  function swapList(element, html) {
+    if (element.innerHTML === html) return;
+    element.innerHTML = html;
+    if (element.animate && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      element.animate([{ opacity: 0.65 }, { opacity: 1 }], { duration: 180, easing: "ease-out" });
+    }
+  }
+
+  function itemRow(item, full = false) {
+    const id = esc(item.item);
+    const name = esc(itemName(item));
+    const price = cash(item.lowest_unit_price);
+    if (!full) {
+      return `<tr><td><b class="item-name">${name}</b><small class="item-id">${id}</small></td><td>${fmt(item.listings)}</td><td class="price">${price}</td><td><span class="source">REPORTED</span></td></tr>`;
+    }
+    return `<tr><td><b class="item-name">${name}</b><small class="item-id">${id}</small></td><td class="price">${price}</td><td>${fmt(item.listings)}</td><td>${fmt(item.total_count)}</td><td><span class="source">PLAYER REPORTS</span></td><td><button class="link" data-item="${id}">History ↗</button></td></tr>`;
+  }
+
+  function render() {
+    const items = S.items;
+    $("s-items").textContent = fmt(items.length);
+    $("s-listings").textContent = fmt(items.reduce((sum, item) => sum + number(item.listings), 0));
+    $("s-count").textContent = fmt(items.reduce((sum, item) => sum + number(item.total_count), 0));
+
+    swapList($("popular"), items.slice().sort((a, b) => number(b.listings) - number(a.listings))
+      .slice(0, 8).map((item) => itemRow(item)).join("") ||
+      '<tr><td colspan="4" class="empty">No active player reports.</td></tr>');
+    marketRows();
+    picker();
+    swapList($("recent"), items.filter((item) => item.priced_at)
+      .sort((a, b) => number(b.priced_at) - number(a.priced_at)).slice(0, 6)
+      .map((item) => `<div class="compact-item" data-item="${esc(item.item)}"><span><b class="item-name">${esc(itemName(item))}</b><small class="item-id">${esc(item.item)}</small></span><span class="price">${cash(item.lowest_unit_price)}</span></div>`).join("") ||
+      '<div class="empty">No recent reports yet.</div>');
+  }
+
+  function marketRows() {
+    const query = $("market-search").value.toLowerCase();
+    const sort = $("market-sort").dataset.value;
+    const items = S.items.filter((item) => (item.item + " " + itemName(item)).toLowerCase().includes(query));
+    items.sort((a, b) => sort === "price-asc" ? number(a.lowest_unit_price) - number(b.lowest_unit_price)
+      : sort === "price-desc" ? number(b.lowest_unit_price) - number(a.lowest_unit_price)
+        : sort === "listings" ? number(b.listings) - number(a.listings)
+          : sort === "quantity" ? number(b.total_count) - number(a.total_count)
+            : itemName(a).localeCompare(itemName(b)));
+    $("market-count").textContent = fmt(items.length) + " items";
+    swapList($("market-rows"), items.slice(0, 500).map((item) => itemRow(item, true)).join("") ||
+      '<tr><td colspan="6" class="empty">No matching player reports.</td></tr>');
+    $("market-foot").textContent = items.length > 500
+      ? "Showing 500 results. Refine your search."
+      : S.snapshotAt ? "Player snapshot: " + date(S.snapshotAt) + " · " + ago(S.snapshotAt)
+        : "Active listings reported by DonutItems players.";
+  }
+
+  function picker() {
+    const query = $("history-search").value.toLowerCase();
+    const items = S.items.filter((item) => (item.item + " " + itemName(item)).toLowerCase().includes(query)).slice(0, 100);
+    $("history-items").innerHTML = items.map((item) =>
+      `<div class="picker-item ${S.item === item.item ? "selected" : ""}" data-item="${esc(item.item)}"><span><strong>${esc(itemName(item))}</strong><small>${esc(item.item)}</small></span><em>${cash(item.lowest_unit_price)}</em></div>`
+    ).join("") || '<div class="empty">No matching reports.</div>';
+  }
+
+  async function market() {
+    const data = await api("/ah/items");
+    S.items = data.items || [];
+    S.snapshotAt = data.snapshot?.at;
+    S.last = Date.now();
+    render();
+    $("updated").textContent = S.snapshotAt ? "Player reports · " + ago(S.snapshotAt) : "Waiting for player reports";
+    const stale = !!S.snapshotAt && Date.now() - S.snapshotAt > 5400000;
+    connection(stale ? null : true, stale ? "Reports are old" : "Player reports");
+    if (stale) alertBox("Waiting for player reports", "No active listings have been reported recently. The displayed prices are from the last player snapshot.");
+    else $("notice").classList.add("hidden");
+  }
+
+  function leaderboardRows(leaders) {
+    return leaders.map((leader) =>
+      `<div class="lb-row"><b class="lb-rank">${leader.rank}</b><span class="lb-name">${esc(leader.name)}</span><span class="lb-score">${fmt(leader.reports)}</span></div>`
+    ).join("") || '<div class="empty">No public contributors yet.</div>';
+  }
+
+  async function contributors() {
+    try {
+      const data = await api("/contributors?period=" + S.lbPeriod + "&limit=25");
+      const totals = data.totals || {};
+      const leaders = data.leaders || [];
+      const summary = `${fmt(totals.contributors)} contributors · ${fmt(totals.active_24h)} active in 24h · ${fmt(totals.reports)} listings reported`;
+      if ($("lb-totals")) $("lb-totals").textContent = summary;
+      if ($("lb-rows")) $("lb-rows").innerHTML = leaderboardRows(leaders);
+      if ($("overview-lb-totals")) $("overview-lb-totals").textContent = summary;
+      if ($("overview-leaders")) $("overview-leaders").innerHTML = leaderboardRows(leaders.slice(0, 5));
+    } catch (error) {
+      const message = `<div class="empty">Could not load contributors: ${esc(error.message)}</div>`;
+      if ($("lb-rows")) $("lb-rows").innerHTML = message;
+      if ($("overview-leaders")) $("overview-leaders").innerHTML = message;
+      throw error;
+    }
+  }
+
+  async function history() {
+    if (!S.item) return;
+    const request = ++S.historyRequest;
+    const item = S.item;
+    $("chart-empty").textContent = "Loading reported price history…";
+    $("chart-empty").style.display = "grid";
+    const series = S.series === "api" ? "" : "&series=" + S.series;
+    try {
+      const data = await api(`/history?item=${encodeURIComponent(item)}&type=ah&hours=${S.hours}${series}`);
+      if (request !== S.historyRequest || item !== S.item) return;
+      const points = data.points || [];
+      const first = points[0]?.price;
+      const last = points.at(-1)?.price;
+      const change = first && last != null ? (last - first) / first * 100 : null;
+      $("history-price").textContent = cash(last);
+      $("history-points").textContent = fmt(points.length);
+      $("history-change").textContent = change == null ? "—" : (change > 0 ? "+" : "") + change.toFixed(2) + "%";
+      $("chart-empty").style.display = points.length ? "none" : "grid";
+      if (!points.length) $("chart-empty").textContent = "No player-reported history for this item and range.";
+      if (S.priceChart) S.priceChart.destroy();
+      if (points.length && window.Chart) {
+        S.priceChart = new Chart($("price-chart"), {
+          type: "line",
+          data: {
+            labels: points.map((point) => new Date(point.at).toLocaleString([], {
+              month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"
+            })),
+            datasets: [{
+              data: points.map((point) => point.price),
+              borderColor: "#b7ef72",
+              backgroundColor: "rgba(183,239,114,.1)",
+              fill: true,
+              tension: 0.28,
+              pointRadius: 2,
+              borderWidth: 2
+            }]
+          },
+          plugins: [{
+            id: "priceCrosshair",
+            afterDraw(chart) {
+              const active = chart.tooltip?._active || [];
+              if (!active.length) return;
+              const x = active[0].element.x;
+              const { ctx, chartArea } = chart;
+              ctx.save();
+              ctx.beginPath();
+              ctx.setLineDash([4, 4]);
+              ctx.moveTo(x, chartArea.top);
+              ctx.lineTo(x, chartArea.bottom);
+              ctx.lineWidth = 1.5;
+              ctx.strokeStyle = "#d6ff9b";
+              ctx.stroke();
+              ctx.restore();
+            }
+          }],
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { mode: "nearest", intersect: false, axis: "x" },
+            plugins: { legend: { display: false } },
+            scales: {
+              x: { grid: { color: "#293329" }, ticks: { color: "#84917e", maxTicksLimit: 7 } },
+              y: { grid: { color: "#293329" }, ticks: { color: "#84917e", callback: (value) => "$" + fmt(value) } }
+            }
+          }
+        });
+      } else if (points.length) {
+        $("chart-empty").textContent = "Chart library unavailable. Reload the page to try again.";
+        $("chart-empty").style.display = "grid";
+      }
+    } catch (error) {
+      if (request !== S.historyRequest || item !== S.item) return;
+      $("chart-empty").textContent = error.message;
+      $("chart-empty").style.display = "grid";
+    }
+  }
+
+  async function listings() {
+    if (!S.item) return;
+    const request = ++S.listingsRequest;
+    const item = S.item;
+    $("listing-meta").textContent = "Loading player reports…";
+    $("listing-rows").classList.add("is-refreshing");
+    try {
+      const data = await api("/seen?item=" + encodeURIComponent(item) + "&limit=45");
+      if (request !== S.listingsRequest || item !== S.item) return;
+      $("listing-meta").textContent = "Seen in the last 3 hours · " + date(data.snapshot?.at);
+      swapList($("listing-rows"), (data.listings || []).map((listing) =>
+        `<tr><td><b class="item-name">${esc(listing.name || nice(item))}</b><small class="item-id">${listing.reporters > 1 ? fmt(listing.reporters) + " players · " : ""}${ago(listing.seen_at)}${listing.suspect ? " · unconfirmed price" : ""}</small></td><td>${fmt(listing.count)}</td><td class="price">${cash(listing.price)}</td><td class="price">${cash(listing.unit_price)}</td></tr>`
+      ).join("") || '<tr><td colspan="4" class="empty">No recent reports for this item.</td></tr>');
+    } catch (error) {
+      if (request !== S.listingsRequest || item !== S.item) return;
+      $("listing-meta").textContent = "Could not load reports";
+      swapList($("listing-rows"), `<tr><td colspan="4" class="empty">${esc(error.message)}</td></tr>`);
+    } finally {
+      if (request === S.listingsRequest) $("listing-rows").classList.remove("is-refreshing");
+    }
+  }
+
+  async function choose(item) {
+    S.item = item;
+    $("history-title").textContent = itemName(S.items.find((entry) => entry.item === item) || { item });
+    $("history-sub").textContent = item + " · Prices reported by DonutItems players";
+    picker();
+    nav("history");
+    await Promise.all([history(), listings()]);
+  }
+
+  function nav(page) {
+    if (!pages[page]) return;
+    S.page = page;
+    document.title = pages[page][1] + " · DonutItems";
+    document.querySelectorAll(".page").forEach((section) => section.classList.toggle("active", section.id === "page-" + page));
+    document.querySelectorAll(".nav").forEach((button) => button.classList.toggle("active", button.dataset.page === page));
+    $("crumb").textContent = pages[page][0];
+    $("title").textContent = pages[page][1];
+    $("eyebrow").textContent = pages[page][2];
+    $("subtitle").textContent = pages[page][3];
+    if (page === "history") picker();
+    if (page === "contributors") contributors().catch((error) => alertBox("Could not load contributors", error.message));
+    scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  async function refresh() {
+    if (S.busy) return;
+    S.busy = true;
+    $("refresh").classList.add("spinning");
+    $("refresh").setAttribute("aria-label", "Refreshing player reports");
+    $("notice").classList.add("hidden");
+    try {
+      if (S.page !== "contributors") await market();
+      if (S.page === "overview" || S.page === "contributors") await contributors();
+      if (S.page === "history" && S.item) await Promise.all([history(), listings()]);
+      toast("Player reports refreshed");
+    } catch (error) {
+      alertBox("Refresh failed", error.message);
+    } finally {
+      S.busy = false;
+      $("refresh").classList.remove("spinning");
+      $("refresh").setAttribute("aria-label", "Refresh player reports");
+    }
+  }
+
+  function settings(open) {
+    const modal = $("settings");
+    modal.classList.toggle("open", open);
+    modal.setAttribute("aria-hidden", String(!open));
+    if (open) $("close-settings").focus();
+    else if (modal.contains(document.activeElement)) $("open-settings").focus();
+  }
+
+  document.querySelectorAll(".nav").forEach((button) => button.addEventListener("click", () => nav(button.dataset.page)));
+  document.querySelectorAll("[data-go]").forEach((button) => button.addEventListener("click", () => nav(button.dataset.go)));
+  document.querySelectorAll(".brand, .footer-brand").forEach((link) => link.addEventListener("click", (event) => {
+    event.preventDefault();
+    nav("overview");
+  }));
+  $("open-settings").onclick = () => settings(true);
+  $("close-settings").onclick = () => settings(false);
+  $("settings").onclick = (event) => { if (event.target === $("settings")) settings(false); };
+  $("notice-close").onclick = () => $("notice").classList.add("hidden");
+  $("refresh").onclick = refresh;
+  $("market-refresh").onclick = refresh;
+  $("market-search").oninput = marketRows;
+  $("history-search").oninput = picker;
+  $("history-items").onclick = (event) => {
+    const target = event.target.closest("[data-item]");
+    if (target) choose(target.dataset.item);
+  };
+  $("market-rows").onclick = (event) => {
+    const target = event.target.closest("[data-item]");
+    if (target) choose(target.dataset.item);
+  };
+  $("popular").onclick = (event) => {
+    const item = event.target.closest("tr")?.querySelector(".item-id")?.textContent;
+    if (item) choose(item);
+  };
+  $("recent").onclick = (event) => {
+    const target = event.target.closest("[data-item]");
+    if (target) choose(target.dataset.item);
+  };
+  document.querySelectorAll(".custom-select").forEach((root) => {
+    const trigger = root.querySelector(".sort-trigger");
+    const menu = root.querySelector(".sort-menu");
+    trigger.onclick = () => {
+      document.querySelectorAll(".custom-select.open").forEach((other) => {
+        if (other !== root) {
+          other.classList.remove("open");
+          other.querySelector(".sort-trigger").setAttribute("aria-expanded", "false");
+        }
+      });
+      root.classList.toggle("open");
+      trigger.setAttribute("aria-expanded", String(root.classList.contains("open")));
+      if (root.classList.contains("open")) menu.querySelector("[aria-selected=true]")?.focus();
+    };
+    menu.onkeydown = (event) => {
+      const options = [...menu.querySelectorAll("[role=option]")];
+      const index = options.indexOf(document.activeElement);
+      let next = null;
+      if (event.key === "ArrowDown") next = options[Math.min(options.length - 1, index + 1)];
+      else if (event.key === "ArrowUp") next = options[Math.max(0, index - 1)];
+      else if (event.key === "Home") next = options[0];
+      else if (event.key === "End") next = options.at(-1);
+      else if (event.key === "Escape") {
+        root.classList.remove("open");
+        trigger.setAttribute("aria-expanded", "false");
+        trigger.focus();
+      }
+      if (next) {
+        event.preventDefault();
+        next.focus();
+      }
+    };
+    menu.onclick = (event) => {
+      const option = event.target.closest("[data-value]");
+      if (!option) return;
+      root.dataset.value = option.dataset.value;
+      trigger.firstChild.textContent = option.textContent;
+      menu.querySelectorAll("[role=option]").forEach((entry) => entry.setAttribute("aria-selected", String(entry === option)));
+      root.classList.remove("open");
+      trigger.setAttribute("aria-expanded", "false");
+      marketRows();
+    };
+  });
+  document.addEventListener("click", (event) => {
+    if (event.target.closest(".custom-select")) return;
+    document.querySelectorAll(".custom-select.open").forEach((root) => {
+      root.classList.remove("open");
+      root.querySelector(".sort-trigger").setAttribute("aria-expanded", "false");
+    });
+  });
+  document.querySelectorAll("[data-hours]").forEach((button) => button.onclick = () => {
+    document.querySelectorAll("[data-hours]").forEach((entry) => entry.classList.toggle("selected", entry === button));
+    S.hours = Math.min(720, Number(button.dataset.hours));
+    history();
+  });
+  document.querySelectorAll("[data-series]").forEach((button) => button.onclick = () => {
+    S.series = button.dataset.series;
+    document.querySelectorAll("[data-series]").forEach((entry) => entry.classList.toggle("selected", entry === button));
+    $("series-note").textContent = S.series === "api" ? "Lowest reported unit price across active player listings."
+      : S.series === "full" ? "Lowest unit price from full stacks reported by players."
+        : "Lowest unit price from single-item listings reported by players.";
+    history();
+  });
+  document.querySelectorAll("[data-lb]").forEach((button) => button.onclick = () => {
+    S.lbPeriod = button.dataset.lb;
+    document.querySelectorAll("[data-lb]").forEach((entry) => entry.classList.toggle("selected", entry === button));
+    contributors().catch((error) => alertBox("Could not load contributors", error.message));
+  });
+  document.addEventListener("keydown", (event) => {
+    if (!$("settings").classList.contains("open")) return;
+    if (event.key === "Escape") settings(false);
+    if (event.key === "Tab") {
+      const controls = [...$("settings").querySelectorAll("button:not([disabled]), a[href]")];
+      if (!controls.length) return;
+      const first = controls[0];
+      const last = controls[controls.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+  });
+
+  connection(null, "Loading player reports…");
+  market().catch((error) => {
+    connection(false, "Reports unavailable");
+    $("updated").textContent = "Reports unavailable";
+    alertBox("Could not load player reports", error.message);
+  });
+  contributors().catch((error) => alertBox("Could not load contributors", error.message));
+  setInterval(() => {
+    if (document.hidden || S.busy || Date.now() - S.last < 120000) return;
+    market().catch((error) => alertBox("Could not refresh player reports", error.message));
+    if (S.page === "overview" || S.page === "contributors") {
+      contributors().catch((error) => alertBox("Could not refresh contributors", error.message));
+    }
+  }, 60000);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && Date.now() - S.last >= 120000) refresh();
+  });
 })();

@@ -1,8 +1,7 @@
 // DonutItems API
 //
-// Cron: pulls the Donut API (AH + orders + status), stores the raw responses, and rolls them up into
-// hourly candles. Reads: serves the stored data in the same shape as the Donut API, so the site only
-// has to change its base URL.
+// The mod submits Auction House reports. Cron turns active reports into a market snapshot and hourly
+// price history; read endpoints serve that data and the contributor leaderboard from D1.
 //
 // Free-plan rule that shapes everything: a Worker run gets 10 ms of CPU. So big JSON bodies are never
 // parsed here. They are stored as text, and SQLite (json_each) does the heavy lifting inside D1.

@@ -9,9 +9,10 @@ import java.security.SecureRandom;
 import java.util.Properties;
 import net.fabricmc.loader.api.FabricLoader;
 
-/** User settings. Everything is off until the player turns it on. */
+/** User settings for sharing listings and showing a public leaderboard name. */
 final class Config {
-    static final String DEFAULT_ENDPOINT = "https://donutitems-api.parejekabs.workers.dev/v1/ingest";
+    static final String DEFAULT_ENDPOINT = "https://donutitems-api.zevro.workers.dev/v1/ingest";
+    private static final String OLD_ENDPOINT_HOST = "donutitems-api.parejekabs.workers.dev";
     private static final Config INSTANCE = new Config();
 
     /** Send Auction House listings to the DonutItems site. On until the player chooses otherwise (opt-out). */
@@ -41,7 +42,7 @@ final class Config {
     /** Base URL of the read endpoints, derived from the ingest endpoint (".../v1/"). */
     String apiBase() {
         String e = endpoint;
-        return e.endsWith("/ingest") ? e.substring(0, e.length() - "ingest".length()) : "https://donutitems-api.parejekabs.workers.dev/v1/";
+        return e.endsWith("/ingest") ? e.substring(0, e.length() - "ingest".length()) : "https://donutitems-api.zevro.workers.dev/v1/";
     }
 
     static Config get() {
@@ -71,7 +72,8 @@ final class Config {
         c.publicName = !c.decided || Boolean.parseBoolean(p.getProperty("publicName", "true"));
         c.noticeSeen = Boolean.parseBoolean(p.getProperty("noticeSeen", "false"));
         c.liveLine = Boolean.parseBoolean(p.getProperty("liveLine", "true"));
-        String endpoint = p.getProperty("endpoint", DEFAULT_ENDPOINT).trim();
+        String endpoint = p.getProperty("endpoint", DEFAULT_ENDPOINT).trim()
+            .replace(OLD_ENDPOINT_HOST, "donutitems-api.zevro.workers.dev");
         c.endpoint = endpoint.startsWith("https://") ? endpoint : DEFAULT_ENDPOINT;
         String token = p.getProperty("token", "");
         c.token = token.matches("[0-9a-f]{64}") ? token : newToken();

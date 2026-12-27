@@ -44,7 +44,7 @@ final class ChartScreen extends PaintScreen {
     protected void init() {
         int x = 40;
         int y = 10;
-        String[][] seriesButtons = {{"api", "Any stack"}, {"full", "Full stack"}, {"single", "Single"}};
+        String[][] seriesButtons = {{"api", "All listings"}, {"full", "Full stack"}, {"single", "Single"}};
         for (String[] s : seriesButtons) {
             addRenderableWidget(Button.builder(Component.literal(s[1]), b -> { series = s[0]; load(); })
                     .bounds(x, y, 72, 20).build());
@@ -86,7 +86,7 @@ final class ChartScreen extends PaintScreen {
                 points = list.points();
                 candleData = list.candles();
                 message = list.points().isEmpty()
-                        ? ("api".equals(s) ? "No history for this item yet" : "No mod data for this item yet")
+                        ? "No player reports for this item yet"
                         : "";
             }
         }));
@@ -104,9 +104,9 @@ final class ChartScreen extends PaintScreen {
         p.fill(x0, y0, x1, y1, PANEL);
 
         String seriesName = switch (series) {
-            case "full" -> "full stacks (mod data)";
-            case "single" -> "single items (mod data)";
-            default -> "any stack (Donut API)";
+            case "full" -> "full stacks (player reports)";
+            case "single" -> "single items (player reports)";
+            default -> "all listings (player reports)";
         };
         String name = item.startsWith("minecraft:") ? item.substring(10) : item;
         p.text(name + "  -  lowest unit price, " + seriesName, x0, y0 - 14, TEXT);
