@@ -1,5 +1,6 @@
 package dev.zevrogd.donutitems;
 
+import dev.zevrogd.donutitems.core.ChartMath;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -83,6 +84,34 @@ final class MainScreen extends PaintScreen {
         }
         y = Ui.wrapped(p, market, x, y, maxW, Ui.TEXT, bottom - Ui.LH) + 3;
 
+        java.util.List<String> watched = Watchlist.ids();
+        if (!watched.isEmpty() && y <= bottom - 2 * Ui.LH) {
+            p.text("Watchlist", x, y, Ui.TEXT);
+            y += Ui.LH;
+            int shown = 0;
+            for (String id : watched) {
+                if (shown == 4 || y > bottom - Ui.LH) break;
+                MarketData.Row row = null;
+                for (MarketData.Row r : MarketData.rows()) {
+                    if (r.id().equals(id)) {
+                        row = r;
+                        break;
+                    }
+                }
+                long alert = Watchlist.alert(id);
+                boolean hit = row != null && alert > 0 && !Double.isNaN(row.price()) && row.price() <= alert;
+                String price = row == null || Double.isNaN(row.price()) ? "no price" : "$" + ChartMath.compact(row.price());
+                String line = Actions.displayName(id) + "  " + price + (alert > 0 ? "  (alert $" + ChartMath.compact(alert) + ")" : "");
+                p.text(line, x, y, hit ? Ui.UP : Ui.MUTED);
+                y += Ui.LH;
+                shown++;
+            }
+            if (watched.size() > shown) {
+                p.text("+" + (watched.size() - shown) + " more", x, y, Ui.MUTED);
+                y += Ui.LH;
+            }
+            y += 3;
+        }
         if (y <= bottom - 2 * Ui.LH) {
             p.text("Last Auction House screen", x, y, Ui.TEXT);
             y += Ui.LH;

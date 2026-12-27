@@ -21,6 +21,7 @@ public final class DonutItemsClient implements ClientModInitializer {
     private static final org.slf4j.Logger LOG = LogUtils.getLogger();
     private static boolean noticeShown = false;
     private static KeyMapping openKey;
+    private static int watchTicks = 0;
 
     @Override
     public void onInitializeClient() {
@@ -29,9 +30,11 @@ public final class DonutItemsClient implements ClientModInitializer {
         LOG.info("[DonutItems] {} loaded on Minecraft {} (sharing={}, devMode={})", Versions.mod(), Versions.minecraft(), Config.get().share, Config.get().devMode);
 
         ClientTickEvents.END_CLIENT_TICK.register(AhCapture::tick);
+        Watchlist.load();
         openKey = Compat.openKey();
         Compat.registerAhOverlay();
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
+            if (++watchTicks % 6000 == 1200) Watchlist.check(mc); // about every five minutes, the first time a minute in
             while (openKey.consumeClick()) {
                 // Only from the game itself: never on top of a chest, chat or another menu.
                 if (mc.player != null && Compat.currentScreen(mc) == null) Compat.openScreen(mc, new MainScreen(null));

@@ -2,6 +2,7 @@ package dev.zevrogd.donutitems;
 
 import dev.zevrogd.donutitems.core.ChartMath;
 import dev.zevrogd.donutitems.core.Fuzzy;
+import dev.zevrogd.donutitems.core.LoreParser;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -32,6 +33,9 @@ final class SearchScreen extends PaintScreen {
     private EditBox box;
     private Button[] rows = new Button[0];
     private Button openChart;
+    private Button watchButton;
+    private EditBox alertBox;
+    private boolean syncing = false;
     private List<Fuzzy.Entry> all = List.of();
     private List<Fuzzy.Entry> results = List.of();
     private final Map<String, MarketData.Row> byId = new HashMap<>();
@@ -67,14 +71,33 @@ final class SearchScreen extends PaintScreen {
             final int index = i;
             rows[i] = addRenderableWidget(Button.builder(Component.literal(""), b -> {
                 selected = index;
+                syncWatch();
                 loadPreview();
             }).bounds(cx, top + i * 22, listW, 20).build());
         }
         int pw = cw - listW - 6;
+        int bx = cx + listW + 6 + 6;
+        int by = top + rowCount * 22 - 2 - 26;
+        int half = (pw - 12 - 4) / 2;
+        watchButton = addRenderableWidget(Button.builder(Component.literal("Watch"), b -> {
+            Fuzzy.Entry e = current();
+            if (e != null) Watchlist.toggle(e.id());
+            syncWatch();
+        }).bounds(bx, by, half, 20).build());
         openChart = addRenderableWidget(Button.builder(Component.literal("Open chart"), b -> {
             Fuzzy.Entry e = current();
             if (e != null) Compat.openScreen(this.minecraft, new ChartScreen(this, e.id()));
-        }).bounds(cx + listW + 6 + 6, top + rowCount * 22 - 2 - 26, pw - 12, 20).build());
+        }).bounds(bx + half + 4, by, pw - 12 - half - 4, 20).build());
+        alertBox = new EditBox(this.font, bx, by - 24, pw - 12, 20, Component.literal("Alert"));
+        alertBox.setMaxLength(12);
+        alertBox.setHint(Component.literal("Alert below, e.g. 7.7K"));
+        alertBox.setResponder(text -> {
+            Fuzzy.Entry e = current();
+            if (syncing || e == null || !Watchlist.contains(e.id())) return;
+            long value = text.isBlank() ? 0 : LoreParser.parseMoney(text);
+            if (value >= 0) Watchlist.setAlert(e.id(), value);
+        });
+        addRenderableWidget(alertBox);
 
         addRenderableWidget(Button.builder(Component.literal("Back"), b -> onClose())
                 .bounds(this.width / 2 - 40, this.height - 28, 80, 20).build());
@@ -117,7 +140,23 @@ final class SearchScreen extends PaintScreen {
             if (has) rows[i].setMessage(Component.literal(results.get(i).name()));
         }
         openChart.active = current() != null;
+        syncWatch();
         loadPreview();
+    }
+
+    /** Keeps the Watch button and the alert box in step with the selected item. */
+    private void syncWatch() {
+        Fuzzy.Entry e = current();
+        boolean has = e != null;
+        boolean watching = has && Watchlist.contains(e.id());
+        watchButton.active = has;
+        watchButton.setMessage(Component.literal(watching ? "Watching" : "Watch"));
+        alertBox.visible = watching;
+        alertBox.active = watching;
+        syncing = true;
+        long alert = watching ? Watchlist.alert(e.id()) : 0;
+        alertBox.setValue(alert > 0 ? ChartMath.compact(alert) : "");
+        syncing = false;
     }
 
     private Fuzzy.Entry current() {
@@ -187,7 +226,7 @@ final class SearchScreen extends PaintScreen {
         int gx0 = px + 8;
         int gx1 = px + pw - 8;
         int gy0 = y + 12;
-        int gy1 = py + ph - 32;
+        int gy1 = py + ph - 32 - (Watchlist.contains(e.id()) ? 24 : 0);
         if (data == null) {
             p.text("Loading price history...", gx0, y, Ui.MUTED);
         } else if (data.points().size() < 2 || gy1 - gy0 < 12) {

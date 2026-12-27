@@ -277,6 +277,7 @@
 
   async function choose(item) {
     S.item = item;
+    window.history.replaceState(null, "", "#item/" + encodeURIComponent(item));
     $("history-title").textContent = itemName(S.items.find((entry) => entry.item === item) || { item });
     $("history-sub").textContent = item + " · Prices reported by DonutItems players";
     picker();
@@ -294,6 +295,7 @@
     $("title").textContent = pages[page][1];
     $("eyebrow").textContent = pages[page][2];
     $("subtitle").textContent = pages[page][3];
+    if (page !== "history" && location.hash.startsWith("#item/")) window.history.replaceState(null, "", location.pathname + location.search);
     if (page === "history") picker();
     if (page === "contributors") contributors().catch((error) => alertBox("Could not load contributors", error.message));
     scrollTo({ top: 0, behavior: "smooth" });
@@ -443,8 +445,27 @@
     }
   });
 
+  // A link like ...#item/minecraft%3Aemerald opens that item's price history.
+  function routeFromHash() {
+    const match = /^#item\/(.+)$/.exec(location.hash);
+    if (!match) return;
+    let item = "";
+    try { item = decodeURIComponent(match[1]); } catch { return; }
+    if (item && item !== S.item) choose(item).catch((error) => alertBox("Could not open this item", error.message));
+  }
+  window.addEventListener("hashchange", routeFromHash);
+  $("copy-link").onclick = async () => {
+    if (!S.item) return toast("Choose an item first");
+    try {
+      await navigator.clipboard.writeText(location.origin + location.pathname + "#item/" + encodeURIComponent(S.item));
+      toast("Link copied");
+    } catch {
+      toast("Could not copy, use the address bar");
+    }
+  };
+
   connection(null, "Loading player reports…");
-  market().catch((error) => {
+  market().then(routeFromHash).catch((error) => {
     connection(false, "Reports unavailable");
     $("updated").textContent = "Reports unavailable";
     alertBox("Could not load player reports", error.message);
