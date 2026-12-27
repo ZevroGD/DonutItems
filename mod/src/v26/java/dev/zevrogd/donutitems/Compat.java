@@ -69,7 +69,7 @@ final class Compat {
     static void registerAhOverlay() {
         ScreenEvents.AFTER_INIT.register((client, screen, scaledWidth, scaledHeight) -> {
             if (!(screen instanceof AbstractContainerScreen<?>)) return;
-            ScreenEvents.afterRender(screen).register((s, graphics, mouseX, mouseY, tickDelta) -> {
+            ScreenEvents.afterExtract(screen).register((s, graphics, mouseX, mouseY, tickDelta) -> {
                 Font font = Minecraft.getInstance().font;
                 AhOverlay.paint(new Painter() {
                     @Override
