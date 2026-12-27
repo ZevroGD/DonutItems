@@ -319,3 +319,49 @@ test("the market list is built from player reports: lowest unit price per item, 
     assert.equal((await worker.fetch(new Request("https://x.test" + path), e)).status, 404, path);
   }
 });
+
+test("official sweep: off without a key; with one it walks the pages across runs, builds unit prices, and outranks player reports while fresh", async () => {
+  const db = makeDb();
+  const noKey = env(db);
+  const run = async (e, when) => { let p; await worker.scheduled({ scheduledTime: when }, e, { waitUntil: (x) => { p = x; } }); await p; };
+  const polls = async (e) => (await (await worker.fetch(new Request("https://x.test/api/health"), e)).json()).polls;
+  const t0 = Date.now() - (Date.now() % 300000);
+
+  globalThis.fetch = async () => { throw new Error("must not be called without a key"); };
+  await run(noKey, t0);
+  assert.match((await polls(noKey)).official.outcome, /no official API key/);
+
+  const e = env(db, { OFFICIAL_API_KEY: "test-key", SWEEP_PAGES_PER_RUN: "2" });
+  const page = (n) => JSON.stringify({ status: 200, result: n === 1
+    ? [{ item: { id: "minecraft:diamond", count: 2 }, price: 500, seller: { name: "a" }, time_left: 100 }, { item: { id: "minecraft:diamond", count: 1 }, price: 300 }]
+    : n === 2 ? [{ item: { id: "minecraft:emerald", count: 64 }, price: 6400 }]
+    : n === 3 ? [{ item: { id: "minecraft:diamond", count: 64 }, price: 12800 }] : [] });
+  const seen = [];
+  globalThis.fetch = async (url, init) => {
+    seen.push(String(url));
+    assert.equal(init.headers.authorization, "Bearer test-key");
+    return new Response(page(Number(String(url).split("/").pop())), { status: 200 });
+  };
+  await run(e, t0 + 300000);
+  assert.match((await polls(e)).official.outcome, /^swept 2 pages, next is page 3/);
+  await run(e, t0 + 600000);
+  assert.match((await polls(e)).official.outcome, /^stored 2 items/);
+  assert.deepEqual(seen.map((u) => u.split("/").pop()), ["1", "2", "3", "4"]);
+
+  const data = await (await worker.fetch(new Request("https://x.test/v1/ah/items"), e)).json();
+  const by = Object.fromEntries(data.items.map((i) => [i.item, i]));
+  assert.equal(by["minecraft:diamond"].lowest_unit_price, 200, "the cheapest of 250 per 2, 300 per 1 and 200 per 64 stack");
+  assert.equal(by["minecraft:diamond"].listings, 3);
+  assert.equal(by["minecraft:emerald"].lowest_unit_price, 100);
+  assert.equal(data.snapshot.source, "official");
+  assert.equal(db.raw.prepare("SELECT COUNT(*) c FROM official_pages").get().c, 0, "pages are cleaned up after a sweep");
+
+  await worker.fetch(ingestRequest(TOKEN_A, [good()]), e);
+  await run(e, t0 + 900000);
+  assert.match((await polls(e)).players.outcome, /official snapshot is fresher/);
+
+  globalThis.fetch = async () => new Response("{}", { status: 401 });
+  const e2 = env(db, { OFFICIAL_API_KEY: "bad" });
+  await run(e2, t0 + 1200000);
+  assert.match((await polls(e2)).official.outcome, /rejected the key/);
+});

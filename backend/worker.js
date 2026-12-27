@@ -7,6 +7,7 @@
 // parsed here. They are stored as text, and SQLite (json_each) does the heavy lifting inside D1.
 
 const ALLOWED_ORIGINS = new Set(["https://zevrogd.github.io"]);
+const OFFICIAL = "https://api.donutsmp.net/v1";
 const HOUR_MS = 3600000;
 const DAY_MS = 86400000;
 const MAX_BODY_CHARS = 1900000; // D1 rows max out at 2 MB
@@ -567,6 +568,7 @@ async function seen(env, url, origin) {
 
 async function runCron(env, scheduledTime) {
   const now = Number(scheduledTime) || Date.now();
+  await polled(env, "official", now, () => officialSweep(env, now));
   await polled(env, "players", now, () => modSnapshot(env, now));
   await safe("rollup", () => rollup(env, now));
   await safe("cleanup", () => cleanup(env, now));
@@ -576,6 +578,9 @@ async function runCron(env, scheduledTime) {
 // still active, and that enough players corroborate. It is stored in the same shape the old data source used, so the hourly
 // candles, the history charts and the site all read it exactly as before.
 async function modSnapshot(env, now) {
+  // A fresh snapshot from the official list is complete, so player reports step aside while it is recent.
+  const latest = await env.DB.prepare("SELECT at, json_extract(body, '$.snapshot.source') AS src FROM raw_ah ORDER BY at DESC LIMIT 1").first();
+  if (latest && latest.src === "official" && now - latest.at < 90 * 60000) return "official snapshot is fresher, player reports not used";
   const minReporters = intVar(env.STACK_MIN_REPORTERS, 1);
   const rows = await env.DB.prepare(
     "SELECT item, MIN(unit) AS lowest_unit_price, COUNT(*) AS listings, SUM(count) AS total_count FROM listings_seen " +
@@ -596,6 +601,67 @@ async function modSnapshot(env, now) {
   if (body.length > MAX_BODY_CHARS) throw new Error(`snapshot too large (${body.length} chars)`);
   await env.DB.prepare("INSERT OR REPLACE INTO raw_ah (at, polled_at, body) VALUES (?1, ?2, ?3)").bind(now, now, body).run();
   return `stored ${items.length} items from player reports`;
+}
+
+// Optional: with an official API key (secret OFFICIAL_API_KEY) the Worker walks the whole Auction House list a few pages per
+// run (the free plan allows 50 requests per run), stores the pages as text, and when the last page is in, SQL turns them into a
+// complete market snapshot. Without the key this does nothing. Prices in the list are for the whole stack, so the unit price is
+// price divided by count.
+async function officialSweep(env, now) {
+  const key = env.OFFICIAL_API_KEY;
+  if (!key) return "no official API key set";
+  let state;
+  try { state = JSON.parse((await getMeta(env, "sweep")) || "null"); } catch { state = null; }
+  if (!state || !Number.isFinite(state.page) || !Number.isFinite(state.started)) state = { page: 1, started: now };
+  const perRun = Math.min(40, intVar(env.SWEEP_PAGES_PER_RUN, 30));
+  let fetched = 0;
+  let done = false;
+  for (let i = 0; i < perRun; i++) {
+    const res = await fetch(`${OFFICIAL}/auction/list/${state.page}`, {
+      headers: { accept: "application/json", authorization: "Bearer " + key },
+      signal: AbortSignal.timeout(15000)
+    });
+    if (res.status === 401 || res.status === 403) throw new Error(`the official API rejected the key (HTTP ${res.status})`);
+    if (res.status === 429) {
+      await setMeta(env, "sweep", JSON.stringify(state), now);
+      return `rate limited after ${fetched} pages, continuing next run`;
+    }
+    if (res.status === 404) { done = true; break; }
+    if (!res.ok) throw new Error(`auction list page ${state.page} returned HTTP ${res.status}`);
+    const body = await res.text();
+    if (body.length > 600000 || body.charCodeAt(0) !== 123) throw new Error("unexpected answer from the official API");
+    if (/"result"\s*:\s*(\[\s*\]|null)/.test(body)) { done = true; break; }
+    await env.DB.prepare("INSERT OR REPLACE INTO official_pages (started, page, body) VALUES (?1, ?2, ?3)").bind(state.started, state.page, body).run();
+    state.page += 1;
+    fetched += 1;
+  }
+  if (!done) {
+    await setMeta(env, "sweep", JSON.stringify(state), now);
+    return `swept ${fetched} pages, next is page ${state.page}`;
+  }
+
+  const rows = await env.DB.prepare(
+    "SELECT json_extract(j.value, '$.item.id') AS item, " +
+    "MIN(json_extract(j.value, '$.price') * 1.0 / COALESCE(NULLIF(json_extract(j.value, '$.item.count'), 0), 1)) AS lowest_unit_price, " +
+    "COUNT(*) AS listings, SUM(COALESCE(json_extract(j.value, '$.item.count'), 1)) AS total_count " +
+    "FROM official_pages p, json_each(p.body, '$.result') AS j " +
+    "WHERE p.started = ?1 AND json_extract(j.value, '$.item.id') IS NOT NULL AND json_extract(j.value, '$.price') > 0 " +
+    "GROUP BY item"
+  ).bind(state.started).all();
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM official_pages WHERE started = ?1").bind(state.started),
+    env.DB.prepare("INSERT OR REPLACE INTO app_meta (key, value, updated_at) VALUES ('sweep', ?1, ?2)")
+      .bind(JSON.stringify({ page: 1, started: now }), new Date(now).toISOString())
+  ]);
+  if (rows.results.length === 0) return "sweep finished but no listings were found";
+  const items = rows.results.map((r) => ({
+    item: r.item, name: prettyName(r.item), lowest_unit_price: r.lowest_unit_price,
+    listings: r.listings, total_count: r.total_count, priced_at: now
+  }));
+  const body = JSON.stringify({ items, snapshot: { at: now, source: "official" } });
+  if (body.length > MAX_BODY_CHARS) throw new Error(`snapshot too large (${body.length} chars)`);
+  await env.DB.prepare("INSERT OR REPLACE INTO raw_ah (at, polled_at, body) VALUES (?1, ?2, ?3)").bind(now, now, body).run();
+  return `stored ${items.length} items from the official list`;
 }
 
 async function safe(label, fn) {
@@ -661,6 +727,7 @@ async function rollup(env, now) {
   await env.DB.batch([
     env.DB.prepare("DELETE FROM listings_seen WHERE last_seen < ?1").bind(seenCutoff),
     env.DB.prepare("DELETE FROM listing_reports WHERE at < ?1").bind(seenCutoff),
+    env.DB.prepare("DELETE FROM official_pages WHERE started < ?1").bind(now - 6 * HOUR_MS),
     env.DB.prepare("DELETE FROM contrib_daily WHERE day < ?1").bind(Math.floor(now / DAY_MS) - 90),
     env.DB.prepare("DELETE FROM stack_points WHERE hour < ?1").bind(Math.floor(now / HOUR_MS) - intVar(env.RETENTION_DAYS, 30) * 24),
     env.DB.prepare("DELETE FROM app_meta WHERE key LIKE 'ingest_writes_%' AND key < ?1").bind("ingest_writes_" + (Math.floor(now / DAY_MS) - 2)),

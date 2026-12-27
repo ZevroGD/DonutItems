@@ -38,6 +38,16 @@ jobs:
             npx wrangler@4 d1 migrations apply donutitems-db --remote
             npx wrangler@4 deploy
           } 2>&1 | tee deploy.log
+      - name: Set the official API key, if the repo has one
+        env:
+          OFFICIAL_KEY: ${{ secrets.DONUT_OFFICIAL_API_KEY }}
+        run: |
+          if [ -n "$OFFICIAL_KEY" ]; then
+            printf %s "$OFFICIAL_KEY" | npx wrangler@4 secret put OFFICIAL_API_KEY > /dev/null
+            echo "Official API key set"
+          else
+            echo "No DONUT_OFFICIAL_API_KEY secret in the repo: the official sweep stays off"
+          fi
       - name: Report failure on the commit
         if: failure()
         env:
