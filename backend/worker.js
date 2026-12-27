@@ -8,7 +8,6 @@
 // parsed here. They are stored as text, and SQLite (json_each) does the heavy lifting inside D1.
 
 const ALLOWED_ORIGINS = new Set(["https://zevrogd.github.io"]);
-const DONUT = "https://api.donutapi.app/v1";
 const HOUR_MS = 3600000;
 const DAY_MS = 86400000;
 const MAX_BODY_CHARS = 1900000; // D1 rows max out at 2 MB
@@ -142,22 +141,14 @@ export default {
           return json({
             name: "DonutItems API",
             status: "online",
-            endpoints: ["/api/health", "/v1/ah/items", "/v1/ah", "/v1/chat", "/v1/status/history", "/v1/orders", "/v1/status", "/v1/history", "/v1/contributors", "/v1/seen", "POST /v1/ingest"]
+            endpoints: ["/api/health", "/v1/ah/items", "/v1/history", "/v1/contributors", "/v1/seen", "POST /v1/ingest"]
           }, 200, origin);
         case "/api/health":
           return await health(env, origin);
         case "/v1/ah/items":
           return await latestBody(env, "raw_ah", origin);
-        case "/v1/orders":
-          return await latestBody(env, "raw_orders", origin);
-        case "/v1/status":
-          return await storedStatus(env, origin);
         case "/v1/history":
           return await history(env, url, origin);
-        case "/v1/ah":
-        case "/v1/status/history":
-        case "/v1/chat":
-          return await proxy(env, url, origin);
         case "/v1/contributors":
           return await contributors(env, url, origin);
         case "/v1/seen":
@@ -200,11 +191,8 @@ function rawJson(text, origin, extra = {}) {
 
 async function health(env, origin) {
   const row = await env.DB.prepare(
-    "SELECT (SELECT MAX(at) FROM raw_ah) AS ah_at, (SELECT MAX(at) FROM raw_orders) AS orders_at, " +
-    "(SELECT COUNT(*) FROM raw_ah) AS ah_snapshots, (SELECT value FROM app_meta WHERE key = 'quota') AS quota"
+    "SELECT (SELECT MAX(at) FROM raw_ah) AS ah_at, (SELECT COUNT(*) FROM raw_ah) AS ah_snapshots"
   ).first();
-  let quota = null;
-  try { quota = row && row.quota ? JSON.parse(row.quota) : null; } catch { /* ignore */ }
   const pollRows = await env.DB.prepare("SELECT key, value FROM app_meta WHERE key LIKE 'poll_%'").all();
   const polls = {};
   for (const r of pollRows.results) {
@@ -214,12 +202,9 @@ async function health(env, origin) {
     status: "ok",
     database: "connected",
     timestamp: new Date().toISOString(),
-    keyed: Boolean(env.DONUT_API_KEY),
     ah_snapshot_at: row ? row.ah_at : null,
-    orders_snapshot_at: row ? row.orders_at : null,
     ah_snapshots_kept: row ? row.ah_snapshots : 0,
-    polls,
-    quota
+    polls
   }, 200, origin);
 }
 
@@ -253,12 +238,6 @@ async function historyFallback(env, origin) {
   const body = JSON.stringify({ items, snapshot: { at: newest * HOUR_MS, source: "history", complete: false } });
   await env.DB.prepare("INSERT OR REPLACE INTO proxy_cache (k, at, body) VALUES ('fallback:ah', ?1, ?2)").bind(now, body).run();
   return rawJson(body, origin, { "x-source": "history" });
-}
-
-async function storedStatus(env, origin) {
-  const row = await env.DB.prepare("SELECT value FROM app_meta WHERE key = 'status'").first();
-  if (!row) return json({ error: "No status collected yet" }, 503, origin);
-  return rawJson(row.value, origin);
 }
 
 async function history(env, url, origin) {
@@ -585,96 +564,39 @@ async function seen(env, url, origin) {
   }, 200, origin, "public, max-age=30");
 }
 
-// ---- cached passthrough ---------------------------------------------------------------------------
-// Only a fixed list of routes and parameters is forwarded, so nobody can use the Worker to reach anything else.
-const PROXY_ROUTES = {
-  "/v1/ah": { upstream: "/ah", ttl: 600, params: (q) => {
-    const item = clean(q.get("item") || "", 80);
-    if (!/^[a-z0-9_.:\/-]{1,80}$/.test(item)) return null;
-    return new URLSearchParams({ item, limit: String(clampInt(q.get("limit"), 1, 100, 45)) });
-  } },
-  "/v1/status/history": { upstream: "/status/history", ttl: 1800, params: (q) =>
-    new URLSearchParams({ hours: String(clampInt(q.get("hours"), 1, 720, 24)) }) },
-  "/v1/chat": { upstream: "/chat", ttl: 120, params: (q) => {
-    const out = new URLSearchParams({ limit: String(clampInt(q.get("limit"), 1, 100, 50)) });
-    const search = clean(q.get("q") || "", 60);
-    if (search) out.set("q", search);
-    const after = q.get("after");
-    if (after) {
-      if (!/^[A-Za-z0-9_-]{1,40}$/.test(after)) return null;
-      out.set("after", after);
-    }
-    return out;
-  } }
-};
-
-function clampInt(value, min, max, fallback) {
-  const n = parseInt(value, 10);
-  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
-}
-
-async function proxy(env, url, origin) {
-  const route = PROXY_ROUTES[url.pathname];
-  const params = route && route.params(url.searchParams);
-  if (!params) return json({ error: "Invalid request" }, 400, origin);
-
-  const key = url.pathname + "?" + params.toString();
-  const now = Date.now();
-  const cached = await env.DB.prepare("SELECT at, body FROM proxy_cache WHERE k = ?1").bind(key).first();
-  if (cached && now - cached.at < route.ttl * 1000) {
-    return rawJson(cached.body, origin, { "x-cache": "hit", "x-cached-at": String(cached.at) });
-  }
-
-  // Anything that stops a fresh fetch falls back to the older copy if there is one.
-  const fallback = (status, message, retry) => cached
-    ? rawJson(cached.body, origin, { "x-cache": "stale", "x-cached-at": String(cached.at) })
-    : json({ error: message, retry_after: retry }, status, origin);
-
-  const budgetKey = "proxy_" + Math.floor(now / HOUR_MS);
-  const [budgetRow, skip] = await Promise.all([
-    env.DB.prepare("SELECT value FROM app_meta WHERE key = ?1").bind(budgetKey).first(),
-    quotaGate(env, now, intVar(env.PROXY_QUOTA_FLOOR, 2000))
-  ]);
-  if (skip) return fallback(503, "Data is being refreshed. Please try again in a few minutes.", 300);
-  if ((Number(budgetRow && budgetRow.value) || 0) >= intVar(env.PROXY_HOURLY_BUDGET, 12)) {
-    return fallback(503, "Busy right now. Please try again in a few minutes.", 300);
-  }
-  await env.DB.prepare(SQL_BUMP_BUDGET).bind(budgetKey, "1", new Date(now).toISOString()).run();
-
-  let res;
-  try {
-    res = await fetch(DONUT + route.upstream + "?" + params.toString(), { headers: donutHeaders(env), signal: AbortSignal.timeout(20000) });
-  } catch {
-    return fallback(502, "The data source is not answering right now.", 60);
-  }
-  await recordQuota(env, res.headers, now);
-  if (res.status === 429) {
-    const wait = Math.min(1800, Number(res.headers.get("retry-after")) || 120);
-    await setMeta(env, "backoff_until", now + wait * 1000, now);
-    return fallback(503, "Data is being refreshed. Please try again in a few minutes.", wait);
-  }
-  if (!res.ok) return fallback(502, "The data source is not answering right now.", 60);
-
-  const body = await res.text();
-  if (body.length > 600000 || body.charCodeAt(0) !== 123) return fallback(502, "Unexpected answer from the data source.", 60);
-  await env.DB.prepare("INSERT OR REPLACE INTO proxy_cache (k, at, body) VALUES (?1, ?2, ?3)").bind(key, now, body).run();
-  return rawJson(body, origin, { "x-cache": "miss", "x-cached-at": String(now) });
-}
-
 // ---- cron ---------------------------------------------------------------------------------------
 
 async function runCron(env, scheduledTime) {
   const now = Number(scheduledTime) || Date.now();
-  const minute = Math.floor(now / 60000);
-  const keyed = Boolean(env.DONUT_API_KEY);
-  const ahEvery = intVar(keyed ? env.AH_EVERY_MIN : env.AH_EVERY_MIN_KEYLESS, keyed ? 5 : 20);
-  const ordersEvery = intVar(keyed ? env.ORDERS_EVERY_MIN : env.ORDERS_EVERY_MIN_KEYLESS, keyed ? 10 : 60);
-
-  await safe("status", () => pullStatus(env, now));
-  if (minute % ahEvery === 0) await polled(env, "ah", now, () => pullBody(env, "/ah/items", "raw_ah", now, true));
-  if (minute % ordersEvery === 0) await polled(env, "orders", now, () => pullBody(env, "/orders?limit=200", "raw_orders", now, false));
+  await polled(env, "players", now, () => modSnapshot(env, now));
   await safe("rollup", () => rollup(env, now));
   await safe("cleanup", () => cleanup(env, now));
+}
+
+// The market list is built from what players' mods have reported: the lowest unit price per item among listings that are
+// still active, and that enough players corroborate. It is stored in the same shape the old data source used, so the hourly
+// candles, the history charts and the site all read it exactly as before.
+async function modSnapshot(env, now) {
+  const minReporters = intVar(env.STACK_MIN_REPORTERS, 1);
+  const rows = await env.DB.prepare(
+    "SELECT item, MIN(unit) AS lowest_unit_price, COUNT(*) AS listings, SUM(count) AS total_count FROM listings_seen " +
+    `WHERE ${ACTIVE_SQL.replaceAll("?NOW", "?1")} ` +
+    "AND (SELECT COUNT(*) FROM listing_reports r WHERE r.k = listings_seen.k) >= CASE WHEN suspect = 1 THEN MAX(?2, 2) ELSE ?2 END " +
+    "GROUP BY item"
+  ).bind(now, minReporters).all();
+  if (rows.results.length === 0) return "no active listings reported by players";
+  const items = rows.results.map((r) => ({
+    item: r.item,
+    name: prettyName(r.item),
+    lowest_unit_price: r.lowest_unit_price,
+    listings: r.listings,
+    total_count: r.total_count,
+    priced_at: now
+  }));
+  const body = JSON.stringify({ items, snapshot: { at: now, source: "players" } });
+  if (body.length > MAX_BODY_CHARS) throw new Error(`snapshot too large (${body.length} chars)`);
+  await env.DB.prepare("INSERT OR REPLACE INTO raw_ah (at, polled_at, body) VALUES (?1, ?2, ?3)").bind(now, now, body).run();
+  return `stored ${items.length} items from player reports`;
 }
 
 async function safe(label, fn) {
@@ -713,12 +635,6 @@ function intVar(value, fallback) {
   return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
-function donutHeaders(env) {
-  const headers = { accept: "application/json" };
-  if (env.DONUT_API_KEY) headers.authorization = "Bearer " + env.DONUT_API_KEY;
-  return headers;
-}
-
 async function getMeta(env, key) {
   const row = await env.DB.prepare("SELECT value FROM app_meta WHERE key = ?1").bind(key).first();
   return row ? row.value : null;
@@ -727,82 +643,6 @@ async function getMeta(env, key) {
 async function setMeta(env, key, value, now) {
   await env.DB.prepare("INSERT OR REPLACE INTO app_meta (key, value, updated_at) VALUES (?1, ?2, ?3)")
     .bind(key, String(value), new Date(now).toISOString()).run();
-}
-
-// Returns a reason to skip this pull, or null when it is fine to go ahead.
-async function quotaGate(env, now, extraFloor = 0) {
-  const rows = await env.DB.prepare("SELECT key, value FROM app_meta WHERE key IN ('backoff_until', 'quota')").all();
-  const meta = Object.fromEntries(rows.results.map((r) => [r.key, r.value]));
-  if (meta.backoff_until && Number(meta.backoff_until) > now) return "backing off after a rate limit";
-  if (meta.quota) {
-    try {
-      const quota = JSON.parse(meta.quota);
-      const reserve = intVar(env.QUOTA_RESERVE, 300);
-      // A reading older than 30 minutes is not trusted: if it blocked every request it could never be refreshed.
-      const fresh = quota.at && now - quota.at < 30 * 60000;
-      if (fresh && quota.month != null && quota.month <= reserve + extraFloor) return `monthly quota nearly used up (${quota.month} left)`;
-    } catch { /* ignore a broken quota row */ }
-  }
-  return null;
-}
-
-async function recordQuota(env, headers, now) {
-  const month = headers.get("x-ratelimit-remaining-month");
-  const minuteLeft = headers.get("x-ratelimit-remaining-minute");
-  const plan = headers.get("x-ratelimit-plan");
-  if (month == null && minuteLeft == null && plan == null) return;
-  const quota = {
-    month: month != null ? Number(month) : null,
-    minute: minuteLeft != null ? Number(minuteLeft) : null,
-    plan: plan || null,
-    at: now
-  };
-  await setMeta(env, "quota", JSON.stringify(quota), now);
-}
-
-export function snapshotAt(body) {
-  const i = body.lastIndexOf('"snapshot"');
-  if (i < 0) return null;
-  const m = /"at"\s*:\s*(\d{9,})/.exec(body.slice(i, i + 400));
-  if (!m) return null;
-  const value = Number(m[1]);
-  return value < 1e12 ? value * 1000 : value;
-}
-
-async function pullBody(env, path, table, now, dedupe) {
-  const skip = await quotaGate(env, now);
-  if (skip) return "skipped: " + skip;
-
-  const res = await fetch(DONUT + path, { headers: donutHeaders(env), signal: AbortSignal.timeout(25000) });
-  await recordQuota(env, res.headers, now);
-  if (res.status === 429) {
-    const wait = Math.min(1800, Number(res.headers.get("retry-after")) || 120);
-    await setMeta(env, "backoff_until", now + wait * 1000, now);
-    return `rate limited, backing off ${wait}s`;
-  }
-  if (!res.ok) throw new Error(`${path} returned HTTP ${res.status}`);
-
-  const body = await res.text();
-  if (body.length > MAX_BODY_CHARS) throw new Error(`${path} response too large (${body.length} chars)`);
-  if (body.charCodeAt(0) !== 123) throw new Error(`${path} did not return a JSON object: ${body.slice(0, 80).replace(/\s+/g, " ")}`);
-
-  const at = snapshotAt(body) ?? now;
-  if (dedupe) {
-    const last = await env.DB.prepare(`SELECT at FROM ${table} ORDER BY at DESC LIMIT 1`).first();
-    if (last && last.at === at) return "unchanged snapshot, not stored";
-  }
-  await env.DB.prepare(`INSERT OR REPLACE INTO ${table} (at, polled_at, body) VALUES (?1, ?2, ?3)`)
-    .bind(at, now, body).run();
-  return `stored ${body.length} chars, snapshot ${at}`;
-}
-
-// /status does not count against the quota (per the Donut API docs), so it is always safe to pull.
-async function pullStatus(env, now) {
-  const res = await fetch(DONUT + "/status", { headers: donutHeaders(env), signal: AbortSignal.timeout(15000) });
-  if (!res.ok) throw new Error("status returned HTTP " + res.status);
-  const body = await res.text();
-  if (body.length > 200000 || body.charCodeAt(0) !== 123) throw new Error("unexpected status body");
-  await setMeta(env, "status", body, now);
 }
 
 async function rollup(env, now) {
@@ -825,8 +665,7 @@ async function rollup(env, now) {
     env.DB.prepare("DELETE FROM contrib_daily WHERE day < ?1").bind(Math.floor(now / DAY_MS) - 90),
     env.DB.prepare("DELETE FROM stack_points WHERE hour < ?1").bind(Math.floor(now / HOUR_MS) - intVar(env.RETENTION_DAYS, 30) * 24),
     env.DB.prepare("DELETE FROM app_meta WHERE key LIKE 'ingest_writes_%' AND key < ?1").bind("ingest_writes_" + (Math.floor(now / DAY_MS) - 2)),
-    env.DB.prepare("DELETE FROM app_meta WHERE key LIKE 'proxy_%' AND key < ?1").bind("proxy_" + (Math.floor(now / HOUR_MS) - 72))
-  ]);
+      ]);
   return `rolled up hours ${from}..${currentHour - 1}`;
 }
 
@@ -839,7 +678,6 @@ async function cleanup(env, now) {
   await env.DB.batch([
     // Never delete the newest snapshots, however old: if the source is down for a day, they are all the site has.
     env.DB.prepare("DELETE FROM raw_ah WHERE at < ?1 AND at NOT IN (SELECT at FROM raw_ah ORDER BY at DESC LIMIT 2)").bind(rawCutoff),
-    env.DB.prepare("DELETE FROM raw_orders WHERE at < ?1 AND at NOT IN (SELECT at FROM raw_orders ORDER BY at DESC LIMIT 2)").bind(rawCutoff),
     env.DB.prepare("DELETE FROM candles WHERE hour < ?1").bind(candleCutoff),
     env.DB.prepare("DELETE FROM proxy_cache WHERE at < ?1").bind(now - 2 * DAY_MS)
   ]);

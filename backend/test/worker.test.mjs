@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import worker, { validateListing, hash53, buildPoints, snapshotAt } from "../worker.js";
+import worker, { validateListing, hash53, buildPoints } from "../worker.js";
 import { makeDb } from "./fake-d1.mjs";
 
 const TOKEN_A = "a".repeat(64);
@@ -120,7 +120,6 @@ test("seen: cheapest first with reporter counts, expired listings hidden", async
 });
 
 test("helpers still behave", () => {
-  assert.equal(snapshotAt('{"items":[],"snapshot":{"at":1781000000000}}'), 1781000000000);
   const pts = buildPoints(4, [{ hour: 10, o: 5, h: 9, l: 5, c: 8, n: 3 }], 9, 11, null);
   assert.deepEqual(pts.map((p) => p.price), [4, 8, 8]);
 });
@@ -169,54 +168,6 @@ test("ingest accepts and stores the max stack size", async () => {
   assert.equal((await worker.fetch(body(64), env(db))).status, 200);
   assert.equal(db.raw.prepare("SELECT stack_max FROM listings_seen").get().stack_max, 64);
   assert.equal((await worker.fetch(body(500), env(makeDb()))).status, 422);
-});
-
-test("passthrough: caches, whitelists parameters, keeps its own budget, falls back to stale", async () => {
-  const db = makeDb();
-  const calls = [];
-  globalThis.fetch = async (url, init) => {
-    calls.push({ url: String(url), auth: init && init.headers && init.headers.authorization });
-    return new Response(JSON.stringify({ listings: [{ count: 1, price: 5, unit_price: 5 }], snapshot: { at: 1 } }), { status: 200 });
-  };
-  const e = env(db, { DONUT_API_KEY: "dk_test", PROXY_HOURLY_BUDGET: "2" });
-  const get = (path) => worker.fetch(new Request("https://x.test" + path), e);
-
-  let res = await get("/v1/ah?item=minecraft:emerald&limit=45&evil=1");
-  assert.equal(res.status, 200);
-  assert.equal(res.headers.get("x-cache"), "miss");
-  assert.equal(calls[0].url, "https://api.donutapi.app/v1/ah?item=minecraft%3Aemerald&limit=45", "unknown parameters must be dropped");
-  assert.equal(calls[0].auth, "Bearer dk_test");
-
-  res = await get("/v1/ah?item=minecraft:emerald&limit=45");
-  assert.equal(res.headers.get("x-cache"), "hit");
-  assert.equal(calls.length, 1, "second request is served from the cache");
-
-  assert.equal((await get("/v1/ah?item=other_item")).headers.get("x-cache"), "miss");
-  assert.equal(calls.length, 2);
-
-  res = await get("/v1/ah?item=third_item");          // hourly budget (2) used up, nothing cached for it
-  assert.equal(res.status, 503);
-  assert.equal(calls.length, 2, "no upstream call once the budget is gone");
-
-  db.raw.prepare("UPDATE proxy_cache SET at = at - 99999999").run();
-  res = await get("/v1/ah?item=minecraft:emerald&limit=45");   // expired copy still beats an error
-  assert.equal(res.status, 200);
-  assert.equal(res.headers.get("x-cache"), "stale");
-
-  assert.equal((await get("/v1/ah?item=Bad%20Item!")).status, 400);
-  assert.equal((await get("/v1/ah")).status, 400);
-  assert.equal((await get("/v1/chat?after=a%20b")).status, 400);
-});
-
-test("passthrough: chat and server history parameters are clamped", async () => {
-  const db = makeDb();
-  const urls = [];
-  globalThis.fetch = async (url) => { urls.push(String(url)); return new Response("{}", { status: 200 }); };
-  const e = env(db, { PROXY_HOURLY_BUDGET: "10" });
-  await worker.fetch(new Request("https://x.test/v1/chat?limit=999&q=hello&after=abc-1&junk=x"), e);
-  await worker.fetch(new Request("https://x.test/v1/status/history?hours=99999"), e);
-  assert.equal(urls[0], "https://api.donutapi.app/v1/chat?limit=100&q=hello&after=abc-1");
-  assert.equal(urls[1], "https://api.donutapi.app/v1/status/history?hours=720");
 });
 
 test("price-only listings (no seller, no time left) are accepted and expire after 30 minutes unseen", async () => {
@@ -294,67 +245,9 @@ test("hourly stack history also skips uncorroborated suspicious listings", async
   assert.equal(point.low, 99, "the lone 5 must not become the hour's low");
 });
 
-test("polls record how they went, and recover on their own when the source comes back", async () => {
-  const db = makeDb();
-  const e = env(db, { DONUT_API_KEY: "dk_test" });
-  const at = Math.floor(Date.now() / 300000) * 300000;        // a 5-minute boundary, so the AH poll is due
-  const run = async (when) => { let p; await worker.scheduled({ scheduledTime: when }, e, { waitUntil: (x) => { p = x; } }); await p; };
-  const polls = async () => (await (await worker.fetch(new Request("https://x.test/api/health"), e)).json()).polls;
-
-  globalThis.fetch = async () => new Response('{"error":"origin unreachable"}', { status: 502 });
-  await run(at);
-  let p = await polls();
-  assert.match(p.ah.outcome, /^error: .*HTTP 502/);
-  assert.equal(p.ah_ok, undefined, "no success has been recorded yet");
-
-  globalThis.fetch = async (url) => String(url).includes("/ah/items")
-    ? new Response(JSON.stringify({ items: [], snapshot: { at: at } }), { status: 200, headers: { "x-ratelimit-remaining-month": "24000" } })
-    : new Response("{}", { status: 200 });
-  await run(at + 300000);
-  p = await polls();
-  assert.match(p.ah.outcome, /^stored/);
-  assert.equal(p.ah_ok, at + 300000);
-
-  await run(at + 600000);                                     // same snapshot again
-  p = await polls();
-  assert.match(p.ah.outcome, /^unchanged/);
-});
-
-test("an old low quota reading cannot block polling forever, a fresh one still does", async () => {
-  const db = makeDb();
-  const e = env(db, { DONUT_API_KEY: "dk_test" });
-  const at = Math.floor(Date.now() / 300000) * 300000;
-  let calls = 0;
-  globalThis.fetch = async () => { calls++; return new Response(JSON.stringify({ items: [], snapshot: { at } }), { status: 200 }); };
-  const run = async (when) => { let p; await worker.scheduled({ scheduledTime: when }, e, { waitUntil: (x) => { p = x; } }); await p; };
-  const setQuota = (q) => db.raw.prepare("INSERT OR REPLACE INTO app_meta (key,value,updated_at) VALUES ('quota',?,'x')").run(JSON.stringify(q));
-
-  setQuota({ month: 10, at });                                // nearly used up, and just now
-  await run(at);
-  const statusCalls = calls;                                  // the free /status request does not need the gate
-  assert.match(JSON.parse(db.raw.prepare("SELECT value FROM app_meta WHERE key='poll_ah'").get().value).outcome, /^skipped/);
-
-  setQuota({ month: 10, at: at - 3 * 3600000 });              // the same number, but hours old
-  await run(at + 300000);
-  assert.match(JSON.parse(db.raw.prepare("SELECT value FROM app_meta WHERE key='poll_ah'").get().value).outcome, /^stored/);
-  assert.ok(calls > statusCalls, "a probe request was allowed through");
-});
-
-test("a rate-limit pause is capped at 30 minutes", async () => {
-  const db = makeDb();
-  const e = env(db, { DONUT_API_KEY: "dk_test" });
-  const at = Math.floor(Date.now() / 300000) * 300000;
-  globalThis.fetch = async (url) => String(url).includes("/ah/items")
-    ? new Response("{}", { status: 429, headers: { "retry-after": "1200000" } })
-    : new Response("{}", { status: 200 });
-  let p; await worker.scheduled({ scheduledTime: at }, e, { waitUntil: (x) => { p = x; } }); await p;
-  const until = Number(db.raw.prepare("SELECT value FROM app_meta WHERE key='backoff_until'").get().value);
-  assert.ok(until - at <= 1800 * 1000, "capped, not 13 days");
-});
-
 test("an outage longer than the retention window cannot wipe the newest snapshots", async () => {
   const db = makeDb();
-  const e = env(db, { DONUT_API_KEY: "dk_test" });
+  const e = env(db);
   const now = Date.UTC(2026, 11, 12, 12, 0, 0);               // 12:00 UTC, after the daily cleanup hour
   const H = 3600000;
   const body = (n) => JSON.stringify({ items: [], snapshot: { at: n } });
@@ -362,7 +255,6 @@ test("an outage longer than the retention window cannot wipe the newest snapshot
     const at = now - hoursAgo * H;
     db.raw.prepare("INSERT INTO raw_ah (at, polled_at, body) VALUES (?,?,?)").run(at, at, body(at));
   }
-  globalThis.fetch = async () => { throw new Error("source is down"); };
   let p; await worker.scheduled({ scheduledTime: now }, e, { waitUntil: (x) => { p = x; } }); await p;
   const kept = db.raw.prepare("SELECT at FROM raw_ah ORDER BY at").all().map((r) => (now - r.at) / H);
   assert.deepEqual(kept, [20, 19], "everything is older than 12 hours, but the newest two stay");
@@ -399,5 +291,31 @@ test("with no snapshot at all, the market list is rebuilt from the price history
   assert.equal(res.headers.get("x-source"), null);
   assert.equal((await res.json()).items[0].item, "x");
 
-  assert.equal((await worker.fetch(new Request("https://x.test/v1/orders"), e)).status, 503, "orders have no fallback");
+});
+
+test("the market list is built from player reports: lowest unit price per item, same shape as before", async () => {
+  const db = makeDb();
+  const e = env(db);
+  await worker.fetch(ingestRequest(TOKEN_A, [
+    good({ price: 100 }),
+    good({ seller: "Theromba", price: 250 }),
+    good({ item: "minecraft:emerald", name: "Emerald", price: 40, seller: "Abc" })
+  ]), e);
+  let p; await worker.scheduled({ scheduledTime: Date.now() }, e, { waitUntil: (x) => { p = x; } }); await p;
+
+  const res = await worker.fetch(new Request("https://x.test/v1/ah/items"), e);
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  const by = Object.fromEntries(data.items.map((i) => [i.item, i]));
+  assert.equal(by["minecraft:chainmail_boots"].lowest_unit_price, 100);
+  assert.equal(by["minecraft:chainmail_boots"].listings, 2);
+  assert.equal(by["minecraft:emerald"].lowest_unit_price, 40);
+  assert.equal(data.snapshot.source, "players");
+  const health = await (await worker.fetch(new Request("https://x.test/api/health"), e)).json();
+  assert.match(health.polls.players.outcome, /^stored 2 items/);
+
+  // no data source left to ask: the old routes are gone
+  for (const path of ["/v1/orders", "/v1/status", "/v1/ah", "/v1/chat", "/v1/status/history"]) {
+    assert.equal((await worker.fetch(new Request("https://x.test" + path), e)).status, 404, path);
+  }
 });

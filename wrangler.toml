@@ -18,13 +18,6 @@ database_id = "__D1_DATABASE_ID__"
 migrations_dir = "backend/migrations"
 
 [vars]
-# Minutes between Donut API pulls. Keyless access has a much lower quota, so it polls less.
-AH_EVERY_MIN = "5"
-ORDERS_EVERY_MIN = "10"
-AH_EVERY_MIN_KEYLESS = "20"
-ORDERS_EVERY_MIN_KEYLESS = "60"
-# Stop pulling when this few requests remain in the month.
-QUOTA_RESERVE = "300"
 # Hourly candles are kept this long. Raw snapshots only long enough to build them.
 RETENTION_DAYS = "30"
 RAW_KEEP_HOURS = "12"
@@ -37,8 +30,5 @@ INGEST_DAILY_CAP = "3000"
 INGEST_DAILY_WRITE_BUDGET = "30000"
 STACK_MIN_REPORTERS = "1"
 
-# Cached passthrough for item offers, server history and chat. Own small budget so it cannot starve the polling.
-PROXY_HOURLY_BUDGET = "12"
-PROXY_QUOTA_FLOOR = "2000"
 # A listing priced below this fraction of the item's last known normal price needs two reporters to count.
 SUSPECT_RATIO = "0.5"
