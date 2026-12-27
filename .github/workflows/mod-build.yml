@@ -112,7 +112,7 @@ jobs:
             for C in GuiGraphicsExtractor GuiGraphics; do
               if unzip -l "$MC" | grep -q "net/minecraft/client/gui/$C.class"; then
                 echo "--- $C fill/drawString"
-                javap -p -cp "$MC" net.minecraft.client.gui.$C | grep -E ' (fill|drawString|text)\(' | head -n 12
+                javap -p -cp "$MC" net.minecraft.client.gui.$C | grep -E ' (fill|drawString|text|item|renderItem)\(' | head -n 18
               fi
             done
             echo '--- ScreenEvents'

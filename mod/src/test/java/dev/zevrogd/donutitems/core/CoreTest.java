@@ -219,4 +219,20 @@ class CoreTest {
         assertEquals(2, ChartMath.nearest(pts, 120).price());
         assertEquals(3, ChartMath.nearest(pts, 9999).price());
     }
+
+    @Test
+    void fuzzySearchSurvivesTyposAndWrongSpaces() {
+        var all = List.of(new Fuzzy.Entry("minecraft:diamond_sword", "Diamond Sword"), new Fuzzy.Entry("minecraft:diamond", "Diamond"),
+                new Fuzzy.Entry("minecraft:emerald", "Emerald"), new Fuzzy.Entry("minecraft:ender_pearl", "Ender Pearl"),
+                new Fuzzy.Entry("minecraft:netherite_ingot", "Netherite Ingot"), new Fuzzy.Entry("minecraft:iron_ingot", "Iron Ingot"));
+        assertEquals("minecraft:diamond", Fuzzy.search(all, "dimond", 3).get(0).id());
+        assertEquals("minecraft:diamond", Fuzzy.search(all, "diamond", 3).get(0).id());
+        assertEquals("minecraft:emerald", Fuzzy.search(all, "emrald", 3).get(0).id());
+        assertEquals("minecraft:emerald", Fuzzy.search(all, "emreald", 3).get(0).id());
+        assertEquals("minecraft:ender_pearl", Fuzzy.search(all, "enderpearl", 3).get(0).id());
+        assertEquals("minecraft:netherite_ingot", Fuzzy.search(all, "netherit ingo", 3).get(0).id());
+        assertEquals(2, Fuzzy.search(all, "ingot", 5).size());
+        assertEquals(0, Fuzzy.search(all, "zzzzzz", 5).size());
+        assertEquals(3, Fuzzy.search(all, "", 3).size());
+    }
 }

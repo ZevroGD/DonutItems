@@ -36,6 +36,11 @@ abstract class PaintScreen extends Screen {
             public int width(String s) {
                 return font.width(s);
             }
+
+            @Override
+            public void item(net.minecraft.world.item.ItemStack stack, int x, int y) {
+                if (!stack.isEmpty()) graphics.renderItem(stack, x, y);
+            }
         });
     }
 }

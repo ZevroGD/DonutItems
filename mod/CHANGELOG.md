@@ -9,8 +9,9 @@ Works on Minecraft 1.21.11, 26.1.x, 26.2 and 26.3. Needs Fabric Loader and Fabri
 ### Added
 - Reads the Auction House screen you open (title starts with "Auction", 54 slots) and sends the item, name and enchantments, count and price, plus seller and time left when the screen shows them.
 - Understands the current price-only tooltip (`$ 7.7K`) and the older `Price:` / `Seller:` / `Time Left:` format.
-- In-game menu with Overview, Chart, Settings, Privacy and About tabs. Open it with `/donutitems` or the J key (rebindable under Controls > DonutItems).
-- Price chart: `/donutitems chart [item]`, or the Chart tab, or the item in your hand. Series: any stack, full stack, single item. Ranges: 24H, 7D, 30D.
+- In-game menu: a home screen with the live status (connection, sharing, queued and sent listings, market size), Search items, Chart held item, Settings and About. Open it with `/donutitems` or the J key (rebindable under Controls > DonutItems).
+- Item search: type a name (typos and wrong spaces are fine) and see live results with a preview: icon, lowest price, 24 hour change and a small chart. One click opens the full chart.
+- Price chart: `/donutitems chart [item]`, from the search preview, or the item in your hand. Series: any stack, full stack, single item. Ranges: 24H, 7D, 30D.
 - Point at the chart (or tap it on a phone) to read the exact price and time. Switch between a line and hourly candles (candles are available for the any-stack series).
 - Live line at the bottom of the Auction House screen, for example "45 listings queued | 120 sent". Can be turned off in Settings ("Live line").
 - Commands: `/donutitems status`, `privacy`, `settings`, `dump`, `selftest`.

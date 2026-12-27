@@ -34,7 +34,7 @@ public final class DonutItemsClient implements ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             while (openKey.consumeClick()) {
                 // Only from the game itself: never on top of a chest, chat or another menu.
-                if (mc.player != null && Compat.currentScreen(mc) == null) Compat.openScreen(mc, new MainScreen(null, MainScreen.Tab.OVERVIEW));
+                if (mc.player != null && Compat.currentScreen(mc) == null) Compat.openScreen(mc, new MainScreen(null));
             }
         });
         UseBlockCallback.EVENT.register((player, world, hand, hitResult) -> {
@@ -46,7 +46,7 @@ public final class DonutItemsClient implements ClientModInitializer {
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) ->
                 dispatcher.register(Compat.literal("donutitems")
                         .executes(DonutItemsClient::openMenu)
-                        .then(Compat.literal("settings").executes(ctx -> openTab(ctx, MainScreen.Tab.SETTINGS)))
+                        .then(Compat.literal("settings").executes(ctx -> openScreen(ctx, true)))
                         .then(Compat.literal("status").executes(DonutItemsClient::status))
                         .then(Compat.literal("privacy").executes(DonutItemsClient::privacy))
                         .then(Compat.literal("dump").executes(DonutItemsClient::dump))
@@ -70,12 +70,12 @@ public final class DonutItemsClient implements ClientModInitializer {
     }
 
     private static int openMenu(CommandContext<FabricClientCommandSource> ctx) {
-        return openTab(ctx, MainScreen.Tab.OVERVIEW);
+        return openScreen(ctx, false);
     }
 
-    private static int openTab(CommandContext<FabricClientCommandSource> ctx, MainScreen.Tab tab) {
+    private static int openScreen(CommandContext<FabricClientCommandSource> ctx, boolean settings) {
         Minecraft mc = ctx.getSource().getClient();
-        mc.execute(() -> Compat.openScreen(mc, new MainScreen(null, tab)));
+        mc.execute(() -> Compat.openScreen(mc, settings ? new SettingsScreen(null) : new MainScreen(null)));
         return 1;
     }
 

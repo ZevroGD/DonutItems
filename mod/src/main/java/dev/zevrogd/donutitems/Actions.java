@@ -5,7 +5,10 @@ import java.io.IOException;
 import java.nio.file.Path;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
 /** Things both the commands and the menu can do. Each returns a short message for the player. */
 final class Actions {
@@ -41,6 +44,22 @@ final class Actions {
     static String heldItemId(Minecraft mc) {
         ItemStack held = mc.player == null ? ItemStack.EMPTY : mc.player.getMainHandItem();
         return held.isEmpty() ? null : BuiltInRegistries.ITEM.getKey(held.getItem()).toString();
+    }
+
+    /** A stack of the item with this id, or an empty stack when the id is not an item in this game. */
+    static ItemStack stackOf(String id) {
+        Identifier ident = Identifier.tryParse(id);
+        if (ident == null) return ItemStack.EMPTY;
+        Item item = BuiltInRegistries.ITEM.getValue(ident);
+        return item == Items.AIR ? ItemStack.EMPTY : new ItemStack(item);
+    }
+
+    /** What the player sees as the item's name, or a tidied id when the game does not know it. */
+    static String displayName(String id) {
+        ItemStack stack = stackOf(id);
+        if (!stack.isEmpty()) return stack.getHoverName().getString();
+        String raw = id.substring(id.indexOf(':') + 1).replace('_', ' ');
+        return raw.isEmpty() ? id : Character.toUpperCase(raw.charAt(0)) + raw.substring(1);
     }
 
     static String resetId() {
