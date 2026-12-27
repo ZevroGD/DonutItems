@@ -26,9 +26,9 @@ final class AboutScreen extends PaintScreen {
         int half = (cw - 4) / 2;
         int y = this.height - 52;
         // Minecraft's own link screen asks first, then opens the browser; it also has a Copy Link button for devices that cannot open one.
-        addRenderableWidget(Button.builder(Component.literal("GitHub"), b -> ConfirmLinkScreen.confirmLinkNow(this, GITHUB))
+        addRenderableWidget(Button.builder(Component.literal("GitHub"), b -> ConfirmLinkScreen.confirmLinkNow(this, java.net.URI.create(GITHUB)))
                 .bounds(cx, y, half, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("Website"), b -> ConfirmLinkScreen.confirmLinkNow(this, SITE))
+        addRenderableWidget(Button.builder(Component.literal("Website"), b -> ConfirmLinkScreen.confirmLinkNow(this, java.net.URI.create(SITE)))
                 .bounds(cx + half + 4, y, half, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Back"), b -> onClose())
                 .bounds(this.width / 2 - 40, this.height - 28, 80, 20).build());
