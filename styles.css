@@ -18,7 +18,6 @@
 /* Interaction and accessibility polish */
 .selectable-row { cursor: pointer; }
 .selectable-row:hover { background: #20291e; }
-@keyframes donut-refresh-spin { to { transform: rotate(360deg); } }
 .table-scroll, .sidebar nav {
   scrollbar-width: none !important;
   -ms-overflow-style: none !important;
@@ -218,7 +217,7 @@ button:focus-visible, a:focus-visible, select:focus-visible, .picker-item:focus-
 }
 @keyframes donut-refresh-spin {
   from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
+  to { transform: rotate(-360deg); }
 }
 @media (prefers-reduced-motion: reduce) {
   #refresh.spinning .refresh-glyph { animation-duration: 1.6s !important; }
@@ -296,3 +295,8 @@ button:disabled{cursor:not-allowed;opacity:.55}
 #page-overview .stats{grid-template-columns:repeat(3,minmax(0,1fr))}
 #page-overview .columns.lower{grid-template-columns:1fr}
 @media(max-width:700px){.sidebar nav{grid-template-columns:repeat(4,minmax(0,1fr))}}
+
+.overview-download{display:flex;justify-content:flex-end;margin-bottom:12px}
+.download-mod{display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
+.download-mod:hover{border-color:#718d53;color:var(--green)}
+.download-mod:focus-visible{outline:2px solid var(--green);outline-offset:3px}

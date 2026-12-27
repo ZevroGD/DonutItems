@@ -17,10 +17,10 @@
     historyRequest: 0
   };
   const pages = {
-    overview: ["Overview", "Market overview", "PLAYER REPORTS", "Prices and listings shared by DonutItems players."],
-    market: ["Market", "Player-reported market", "ACTIVE REPORTS", "Browse current listings reported by players."],
-    history: ["Price history", "Player-reported history", "MARKET HISTORY", "Track reported prices by item and stack size."],
-    contributors: ["Leaders", "Top contributors", "COMMUNITY", "Players sharing Auction House reports through the DonutItems mod."]
+    overview: ["Overview", "Market overview", "PLAYER REPORTS", "Player-reported market data."],
+    market: ["Market", "Player-reported market", "ACTIVE REPORTS", "Browse active reports."],
+    history: ["Price history", "Player-reported history", "MARKET HISTORY", "Reported prices over time."],
+    contributors: ["Leaders", "Top contributors", "COMMUNITY", "Players sharing market reports."]
   };
   const number = (value) => Number.isFinite(Number(value)) ? Number(value) : 0;
   const fmt = (value) => new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(number(value));
