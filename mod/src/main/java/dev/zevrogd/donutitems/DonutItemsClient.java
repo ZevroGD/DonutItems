@@ -30,6 +30,7 @@ public final class DonutItemsClient implements ClientModInitializer {
 
         ClientTickEvents.END_CLIENT_TICK.register(AhCapture::tick);
         openKey = Compat.openKey();
+        Compat.registerAhOverlay();
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             while (openKey.consumeClick()) {
                 // Only from the game itself: never on top of a chest, chat or another menu.

@@ -49,6 +49,7 @@ final class MainScreen extends PaintScreen {
     private EditBox itemBox;
     private Button shareButton;
     private Button nameButton;
+    private Button liveButton;
     private Button resetButton;
     private int cx;
     private int cw;
@@ -146,13 +147,19 @@ final class MainScreen extends PaintScreen {
         Config c = Config.get();
         int y = bodyTop + 8;
         shareButton = addRenderableWidget(Button.builder(shareLabel(), btn -> toggleShare()).bounds(cx, y, cw, 20).build());
+        int half = (cw - 4) / 2;
         nameButton = addRenderableWidget(Button.builder(nameLabel(), btn -> {
             c.publicName = !c.publicName;
             c.decided = true;
             c.save();
             nameButton.setMessage(nameLabel());
-        }).bounds(cx, y + 26, cw, 20).build());
+        }).bounds(cx, y + 26, half, 20).build());
         nameButton.active = c.share;
+        liveButton = addRenderableWidget(Button.builder(liveLabel(), btn -> {
+            c.liveLine = !c.liveLine;
+            c.save();
+            liveButton.setMessage(liveLabel());
+        }).bounds(cx + half + 4, y + 26, half, 20).build());
         resetButton = addRenderableWidget(Button.builder(resetLabel(), btn -> {
             if (!confirmReset) {
                 confirmReset = true;
@@ -206,7 +213,11 @@ final class MainScreen extends PaintScreen {
     }
 
     private static Component nameLabel() {
-        return Component.literal("Show my name on the leaderboard: " + (Config.get().publicName ? "ON" : "OFF"));
+        return Component.literal("Leaderboard name: " + (Config.get().publicName ? "ON" : "OFF"));
+    }
+
+    private static Component liveLabel() {
+        return Component.literal("Live line: " + (Config.get().liveLine ? "ON" : "OFF"));
     }
 
     private Component resetLabel() {

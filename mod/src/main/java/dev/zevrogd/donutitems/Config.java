@@ -20,6 +20,8 @@ final class Config {
     volatile boolean decided = false;
     /** Show the player's name on the public leaderboard. On until the player chooses otherwise (opt-out). */
     volatile boolean publicName = true;
+    /** Show the live "N listings queued" line at the bottom of the Auction House screen. */
+    volatile boolean liveLine = true;
     /** The first-join notice about the two settings above has been shown once. */
     volatile boolean noticeSeen = false;
     /** Random per-install id. Only its hash is stored by the server. */
@@ -68,6 +70,7 @@ final class Config {
         c.devGuards = Boolean.parseBoolean(p.getProperty("devGuards", "false"));
         c.publicName = !c.decided || Boolean.parseBoolean(p.getProperty("publicName", "true"));
         c.noticeSeen = Boolean.parseBoolean(p.getProperty("noticeSeen", "false"));
+        c.liveLine = Boolean.parseBoolean(p.getProperty("liveLine", "true"));
         String endpoint = p.getProperty("endpoint", DEFAULT_ENDPOINT).trim();
         c.endpoint = endpoint.startsWith("https://") ? endpoint : DEFAULT_ENDPOINT;
         String token = p.getProperty("token", "");
@@ -87,6 +90,7 @@ final class Config {
         p.setProperty("decided", Boolean.toString(decided));
         p.setProperty("publicName", Boolean.toString(publicName));
         p.setProperty("noticeSeen", Boolean.toString(noticeSeen));
+        p.setProperty("liveLine", Boolean.toString(liveLine));
         p.setProperty("devMode", Boolean.toString(devMode));
         p.setProperty("devGuards", Boolean.toString(devGuards));
         p.setProperty("token", token);

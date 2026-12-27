@@ -63,6 +63,14 @@ final class Uploader {
         if (PENDING.size() < MAX_PENDING) PENDING.put(key, listing);
     }
 
+    static int queued() {
+        return PENDING.size();
+    }
+
+    static int sent() {
+        return sentTotal;
+    }
+
     static String status() {
         return status + " | sent " + sentTotal + " | queued " + PENDING.size();
     }

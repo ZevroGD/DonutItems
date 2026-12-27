@@ -12,6 +12,7 @@ Works on Minecraft 1.21.11, 26.1.x, 26.2 and 26.3. Needs Fabric Loader and Fabri
 - In-game menu with Overview, Chart, Settings, Privacy and About tabs. Open it with `/donutitems` or the J key (rebindable under Controls > DonutItems).
 - Price chart: `/donutitems chart [item]`, or the Chart tab, or the item in your hand. Series: any stack, full stack, single item. Ranges: 24H, 7D, 30D.
 - Point at the chart (or tap it on a phone) to read the exact price and time. Switch between a line and hourly candles (candles are available for the any-stack series).
+- Live line at the bottom of the Auction House screen, for example "45 listings queued | 120 sent". Can be turned off in Settings ("Live line").
 - Commands: `/donutitems status`, `privacy`, `settings`, `dump`, `selftest`.
 - Test mode (`devMode=true` in `config/donutitems/config.properties`): listings are written to `dryrun.log` and nothing is ever sent.
 

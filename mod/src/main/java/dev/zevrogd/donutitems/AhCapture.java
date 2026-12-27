@@ -32,8 +32,14 @@ final class AhCapture {
     private static volatile long lastBlockUse = 0;
     private static Screen lastScreen = null;
     private static boolean openedByBlock = false;
+    private static volatile boolean auctionOpen = false;
 
     private AhCapture() {}
+
+    /** True while the screen on top is an Auction House page that passed all the checks. */
+    static boolean auctionOpen() {
+        return auctionOpen;
+    }
 
     static String report() {
         return report;
@@ -56,6 +62,7 @@ final class AhCapture {
     static void tick(Minecraft mc) {
         Config config = Config.get();
         Screen screen = Compat.currentScreen(mc);
+        auctionOpen = false;
         if (!(screen instanceof AbstractContainerScreen<?> containerScreen)) {
             lastSignature = "";
             lastScreen = null;
@@ -102,6 +109,7 @@ final class AhCapture {
         }
         // The real Auction House is 6 rows: five rows of listings and a bottom row of buttons. Skip the buttons.
         int listingSlots = containerSlots == 54 ? 45 : containerSlots;
+        auctionOpen = true;
         String signature = title + "|" + menu.containerId + ":" + menu.getStateId() + ":" + filled + ":" + identity;
         if (signature.equals(lastSignature)) return;
         lastSignature = signature;

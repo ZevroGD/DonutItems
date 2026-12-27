@@ -5,6 +5,9 @@ import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.resources.Identifier;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import java.util.ArrayList;
 import java.util.List;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
@@ -51,5 +54,31 @@ final class Compat {
     static KeyMapping openKey() {
         KeyMapping.Category category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("donutitems", "main"));
         return KeyBindingHelper.registerKeyBinding(new KeyMapping("key.donutitems.open", InputConstants.Type.KEYSYM, 74, category)); // 74 = GLFW_KEY_J
+    }
+
+    /** Draws the live line on top of container screens (the Auction House is one). */
+    static void registerAhOverlay() {
+        ScreenEvents.AFTER_INIT.register((client, screen, scaledWidth, scaledHeight) -> {
+            if (!(screen instanceof AbstractContainerScreen<?>)) return;
+            ScreenEvents.afterRender(screen).register((s, graphics, mouseX, mouseY, tickDelta) -> {
+                Font font = Minecraft.getInstance().font;
+                AhOverlay.paint(new Painter() {
+                    @Override
+                    public void fill(int x1, int y1, int x2, int y2, int argb) {
+                        graphics.fill(x1, y1, x2, y2, argb);
+                    }
+
+                    @Override
+                    public void text(String t, int x, int y, int argb) {
+                        graphics.drawString(font, t, x, y, argb);
+                    }
+
+                    @Override
+                    public int width(String t) {
+                        return font.width(t);
+                    }
+                }, s.width, s.height);
+            });
+        });
     }
 }

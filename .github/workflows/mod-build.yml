@@ -115,6 +115,9 @@ jobs:
                 javap -p -cp "$MC" net.minecraft.client.gui.$C | grep -E ' (fill|drawString|text)\(' | head -n 12
               fi
             done
+            echo '--- ScreenEvents'
+            FA=$(find ~/.gradle/caches -name 'fabric-screen-api-v1*.jar' 2>/dev/null | grep -v sources | head -n 1)
+            javap -p -cp "$FA" net.fabricmc.fabric.api.client.screen.v1.ScreenEvents | head -n 14
             echo '--- key API'
             IC=""
             for J in $(find ~/.gradle/caches/fabric-loom -name '*.jar' 2>/dev/null); do
