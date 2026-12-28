@@ -12,7 +12,7 @@ Works on Minecraft 1.21.11, 26.1.x, 26.2 and 26.3. Needs Fabric Loader and Fabri
 - In-game menu: a home screen with the live status (connection, sharing, queued and sent listings, market size), Search items, Chart held item, Settings and About. Open it with `/donutitems` or the J key (rebindable under Controls > DonutItems).
 - Item search: type a name (typos and wrong spaces are fine) and see live results with a preview: icon, lowest price, 24 hour change and a small chart. One click opens the full chart.
 - Price chart: `/donutitems chart [item]`, from the search preview, or the item in your hand. Series: any stack, full stack, single item. Ranges: 24H, 7D, 30D.
-- Point at the chart (or tap it on a phone) to read the exact price and time. Switch between a line and hourly candles (candles are available for the any-stack series).
+- The chart has a header with the item and latest price, a price axis, a dashed latest-price line, a crosshair that shows the exact time and price where you point (or tap), an optional 20-point moving average (MA) and a strip with the lowest, highest and average price of the range.
 - Live line at the bottom of the Auction House screen, for example "45 listings queued | 120 sent". Can be turned off in Settings ("Live line").
 - Watchlist: press Watch in the search preview and optionally set an alert price (like 7.7K). Watched items show on the home screen, and you get a chat message when one drops to your price. Saved in `config/donutitems/watchlist.txt`.
 - Commands: `/donutitems status`, `privacy`, `settings`, `dump`, `selftest`.
