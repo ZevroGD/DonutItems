@@ -303,13 +303,14 @@ button:disabled{cursor:not-allowed;opacity:.55}
 
 /* Roomier layout, a proper download button, and clickable table rows */
 .overview-download{display:block;margin-bottom:14px}
-.download-mod{display:flex;width:100%;min-height:54px;font-size:16px;font-weight:700;letter-spacing:.2px;border-radius:12px;background:#34472a;color:var(--green);border:1px solid #718d53;text-decoration:none}
-.download-mod:hover{background:#3d5430;color:#d6ff9f;border-color:#8bb065}
+.download-mod{display:flex;width:100%;min-height:44px;font-size:14px;font-weight:600;border-radius:10px;background:var(--panel);color:#d0dac9;border:1px solid var(--line);text-decoration:none}
+.download-mod:hover{border-color:#718d53;color:var(--green);background:#1a2118}
 table tr.selectable{cursor:pointer}
 table tr.selectable:hover td{background:#1a2118}
 .chart-stats{flex-wrap:wrap}
 @media(max-width:700px){
-  .stats{grid-template-columns:1fr;gap:10px}
+  #page-overview .stats{grid-template-columns:1fr;gap:10px}
+  #page-overview .stats article{overflow-wrap:normal}
   .stats article{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:14px;min-height:0;padding:14px 16px}
   .stats small{grid-column:1;grid-row:1}
   .stats em{grid-column:1;grid-row:2}
