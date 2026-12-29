@@ -86,6 +86,14 @@
     }
   }
 
+  // How many items (and listings) are on sale at the lowest price.
+  function atLowest(item) {
+    const items = number(item.lowest_count);
+    if (!items) return "—";
+    const lots = number(item.lowest_listings);
+    return fmt(items) + (items === 1 ? " item" : " items") + (lots ? " · " + fmt(lots) + (lots === 1 ? " listing" : " listings") : "");
+  }
+
   function itemRow(item, full = false) {
     const id = esc(item.item);
     const name = esc(itemName(item));
@@ -93,7 +101,7 @@
     if (!full) {
       return `<tr><td><b class="item-name">${name}</b><small class="item-id">${id}</small></td><td>${fmt(item.listings)}</td><td class="price">${price}</td><td><span class="source">REPORTED</span></td></tr>`;
     }
-    return `<tr><td><b class="item-name">${name}</b><small class="item-id">${id}</small></td><td class="price">${price}</td><td>${fmt(item.listings)}</td><td>${fmt(item.total_count)}</td><td><span class="source">PLAYER REPORTS</span></td><td><button class="link" data-item="${id}">History ↗</button></td></tr>`;
+    return `<tr><td><b class="item-name">${name}</b><small class="item-id">${id}</small></td><td class="price">${price}</td><td>${atLowest(item)}</td><td>${fmt(item.listings)}</td><td>${fmt(item.total_count)}</td><td><span class="source">PLAYER REPORTS</span></td><td><button class="link" data-item="${id}">History ↗</button></td></tr>`;
   }
 
   function render() {
@@ -124,7 +132,7 @@
             : itemName(a).localeCompare(itemName(b)));
     $("market-count").textContent = fmt(items.length) + " items";
     swapList($("market-rows"), items.slice(0, 500).map((item) => itemRow(item, true)).join("") ||
-      '<tr><td colspan="6" class="empty">No matching player reports.</td></tr>');
+      '<tr><td colspan="7" class="empty">No matching player reports.</td></tr>');
     $("market-foot").textContent = items.length > 500
       ? "Showing 500 results. Refine your search."
       : S.snapshotAt ? "Player snapshot: " + date(S.snapshotAt) + " · " + ago(S.snapshotAt)
@@ -263,6 +271,9 @@
       const data = await api("/seen?item=" + encodeURIComponent(item) + "&limit=45");
       if (request !== S.listingsRequest || item !== S.item) return;
       $("listing-meta").textContent = "Seen in the last 3 hours · " + date(data.snapshot?.at);
+      swapList($("depth-rows"), (data.depth || []).map((d) =>
+        `<tr><td class="price">${cash(d.unit_price)}</td><td>${fmt(d.items)}</td><td>${fmt(d.listings)}</td></tr>`
+      ).join("") || '<tr><td colspan="3" class="empty">No recent reports for this item.</td></tr>');
       swapList($("listing-rows"), (data.listings || []).map((listing) =>
         `<tr><td><b class="item-name">${esc(listing.name || nice(item))}</b><small class="item-id">${listing.reporters > 1 ? fmt(listing.reporters) + " players · " : ""}${ago(listing.seen_at)}${listing.suspect ? " · unconfirmed price" : ""}</small></td><td>${fmt(listing.count)}</td><td class="price">${cash(listing.price)}</td><td class="price">${cash(listing.unit_price)}</td></tr>`
       ).join("") || '<tr><td colspan="4" class="empty">No recent reports for this item.</td></tr>');
@@ -270,6 +281,7 @@
       if (request !== S.listingsRequest || item !== S.item) return;
       $("listing-meta").textContent = "Could not load reports";
       swapList($("listing-rows"), `<tr><td colspan="4" class="empty">${esc(error.message)}</td></tr>`);
+      swapList($("depth-rows"), `<tr><td colspan="3" class="empty">${esc(error.message)}</td></tr>`);
     } finally {
       if (request === S.listingsRequest) $("listing-rows").classList.remove("is-refreshing");
     }

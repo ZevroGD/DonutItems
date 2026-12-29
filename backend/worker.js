@@ -551,11 +551,18 @@ async function seen(env, url, origin) {
     `WHERE item = ?1 AND last_seen > ?2 AND ${ACTIVE_SQL.replaceAll("?NOW", "?3")} ` +
     "AND (suspect = 0 OR (SELECT COUNT(*) FROM listing_reports r WHERE r.k = listings_seen.k) >= 2) GROUP BY cls"
   ).bind(item, now - 3 * HOUR_MS, now).all();
+  const depth = await env.DB.prepare(
+    "SELECT unit, SUM(count) AS items, COUNT(*) AS listings FROM listings_seen " +
+    `WHERE item = ?1 AND last_seen > ?2 AND ${ACTIVE_SQL.replaceAll("?NOW", "?3")} ` +
+    "AND (suspect = 0 OR (SELECT COUNT(*) FROM listing_reports r WHERE r.k = listings_seen.k) >= 2) " +
+    "GROUP BY unit ORDER BY unit ASC LIMIT 12"
+  ).bind(item, now - 3 * HOUR_MS, now).all();
   const classes = {};
   for (const row of summary.results) classes[row.cls] = { low: row.low, n: row.n };
   return json({
     item,
     classes,
+    depth: depth.results.map((r) => ({ unit_price: r.unit, items: r.items, listings: r.listings })),
     listings: rows.results.map((r) => ({
       name: r.name, variant: r.variant, count: r.count, price: r.price, unit_price: r.unit,
       seller: r.seller, reporters: r.reporters, suspect: r.suspect === 1, seen_at: r.last_seen
@@ -582,11 +589,15 @@ async function modSnapshot(env, now) {
   const latest = await env.DB.prepare("SELECT at, json_extract(body, '$.snapshot.source') AS src FROM raw_ah ORDER BY at DESC LIMIT 1").first();
   if (latest && latest.src === "official" && now - latest.at < 90 * 60000) return "official snapshot is fresher, player reports not used";
   const minReporters = intVar(env.STACK_MIN_REPORTERS, 1);
+  const lowestOf = "(SELECT MIN(b.unit) FROM a b WHERE b.item = a.item)";
   const rows = await env.DB.prepare(
-    "SELECT item, MIN(unit) AS lowest_unit_price, COUNT(*) AS listings, SUM(count) AS total_count FROM listings_seen " +
+    "WITH a AS (SELECT item, unit, count FROM listings_seen " +
     `WHERE ${ACTIVE_SQL.replaceAll("?NOW", "?1")} ` +
-    "AND (SELECT COUNT(*) FROM listing_reports r WHERE r.k = listings_seen.k) >= CASE WHEN suspect = 1 THEN MAX(?2, 2) ELSE ?2 END " +
-    "GROUP BY item"
+    "AND (SELECT COUNT(*) FROM listing_reports r WHERE r.k = listings_seen.k) >= CASE WHEN suspect = 1 THEN MAX(?2, 2) ELSE ?2 END) " +
+    "SELECT item, MIN(unit) AS lowest_unit_price, COUNT(*) AS listings, SUM(count) AS total_count, " +
+    `SUM(CASE WHEN unit = ${lowestOf} THEN count ELSE 0 END) AS lowest_count, ` +
+    `SUM(CASE WHEN unit = ${lowestOf} THEN 1 ELSE 0 END) AS lowest_listings ` +
+    "FROM a GROUP BY item"
   ).bind(now, minReporters).all();
   if (rows.results.length === 0) return "no active listings reported by players";
   const items = rows.results.map((r) => ({
@@ -595,6 +606,8 @@ async function modSnapshot(env, now) {
     lowest_unit_price: r.lowest_unit_price,
     listings: r.listings,
     total_count: r.total_count,
+    lowest_count: r.lowest_count,
+    lowest_listings: r.lowest_listings,
     priced_at: now
   }));
   const body = JSON.stringify({ items, snapshot: { at: now, source: "players" } });
@@ -640,13 +653,17 @@ async function officialSweep(env, now) {
     return `swept ${fetched} pages, next is page ${state.page}`;
   }
 
+  const lowestOf = "(SELECT MIN(b.unit) FROM a b WHERE b.item = a.item)";
   const rows = await env.DB.prepare(
-    "SELECT json_extract(j.value, '$.item.id') AS item, " +
-    "MIN(json_extract(j.value, '$.price') * 1.0 / COALESCE(NULLIF(json_extract(j.value, '$.item.count'), 0), 1)) AS lowest_unit_price, " +
-    "COUNT(*) AS listings, SUM(COALESCE(json_extract(j.value, '$.item.count'), 1)) AS total_count " +
+    "WITH a AS (SELECT json_extract(j.value, '$.item.id') AS item, " +
+    "json_extract(j.value, '$.price') * 1.0 / COALESCE(NULLIF(json_extract(j.value, '$.item.count'), 0), 1) AS unit, " +
+    "COALESCE(json_extract(j.value, '$.item.count'), 1) AS cnt " +
     "FROM official_pages p, json_each(p.body, '$.result') AS j " +
-    "WHERE p.started = ?1 AND json_extract(j.value, '$.item.id') IS NOT NULL AND json_extract(j.value, '$.price') > 0 " +
-    "GROUP BY item"
+    "WHERE p.started = ?1 AND json_extract(j.value, '$.item.id') IS NOT NULL AND json_extract(j.value, '$.price') > 0) " +
+    "SELECT item, MIN(unit) AS lowest_unit_price, COUNT(*) AS listings, SUM(cnt) AS total_count, " +
+    `SUM(CASE WHEN unit = ${lowestOf} THEN cnt ELSE 0 END) AS lowest_count, ` +
+    `SUM(CASE WHEN unit = ${lowestOf} THEN 1 ELSE 0 END) AS lowest_listings ` +
+    "FROM a GROUP BY item"
   ).bind(state.started).all();
   await env.DB.batch([
     env.DB.prepare("DELETE FROM official_pages WHERE started = ?1").bind(state.started),
@@ -656,7 +673,7 @@ async function officialSweep(env, now) {
   if (rows.results.length === 0) return "sweep finished but no listings were found";
   const items = rows.results.map((r) => ({
     item: r.item, name: prettyName(r.item), lowest_unit_price: r.lowest_unit_price,
-    listings: r.listings, total_count: r.total_count, priced_at: now
+    listings: r.listings, total_count: r.total_count, lowest_count: r.lowest_count, lowest_listings: r.lowest_listings, priced_at: now
   }));
   const body = JSON.stringify({ items, snapshot: { at: now, source: "official" } });
   if (body.length > MAX_BODY_CHARS) throw new Error(`snapshot too large (${body.length} chars)`);

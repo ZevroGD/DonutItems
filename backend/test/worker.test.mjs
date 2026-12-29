@@ -309,6 +309,10 @@ test("the market list is built from player reports: lowest unit price per item, 
   const by = Object.fromEntries(data.items.map((i) => [i.item, i]));
   assert.equal(by["minecraft:chainmail_boots"].lowest_unit_price, 100);
   assert.equal(by["minecraft:chainmail_boots"].listings, 2);
+  assert.equal(by["minecraft:chainmail_boots"].lowest_count, 1, "items on sale at the lowest price");
+  assert.equal(by["minecraft:chainmail_boots"].lowest_listings, 1);
+  const seen = await (await worker.fetch(new Request("https://x.test/v1/seen?item=minecraft:chainmail_boots"), e)).json();
+  assert.deepEqual(seen.depth.map((d) => [d.unit_price, d.items, d.listings]), [[100, 1, 1], [250, 1, 1]], "price depth, cheapest first");
   assert.equal(by["minecraft:emerald"].lowest_unit_price, 40);
   assert.equal(data.snapshot.source, "players");
   const health = await (await worker.fetch(new Request("https://x.test/api/health"), e)).json();
@@ -352,6 +356,8 @@ test("official sweep: off without a key; with one it walks the pages across runs
   const by = Object.fromEntries(data.items.map((i) => [i.item, i]));
   assert.equal(by["minecraft:diamond"].lowest_unit_price, 200, "the cheapest of 250 per 2, 300 per 1 and 200 per 64 stack");
   assert.equal(by["minecraft:diamond"].listings, 3);
+  assert.equal(by["minecraft:diamond"].lowest_count, 64, "the 64-stack at 200 each is the lowest price");
+  assert.equal(by["minecraft:diamond"].lowest_listings, 1);
   assert.equal(by["minecraft:emerald"].lowest_unit_price, 100);
   assert.equal(data.snapshot.source, "official");
   assert.equal(db.raw.prepare("SELECT COUNT(*) c FROM official_pages").get().c, 0, "pages are cleaned up after a sweep");
