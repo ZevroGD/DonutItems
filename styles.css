@@ -326,3 +326,9 @@ table tr.selectable:hover td{background:#1a2118}
   .chart-stats b{font-size:14px;overflow-wrap:anywhere}
   .columns,.columns.lower{gap:14px}
 }
+
+/* No blue flash when tapping anything on a phone */
+html,body,*,*::before,*::after{-webkit-tap-highlight-color:transparent;tap-highlight-color:transparent}
+*:focus:not(:focus-visible){outline:none}
+button,a,.nav,.ranges button,.picker-item,.compact-item,.sort-trigger,.sort-menu button,[data-go],[data-item]{-webkit-touch-callout:none}
+button,.nav,.ranges button,.picker-item,.compact-item,.sort-trigger{user-select:none;-webkit-user-select:none}
