@@ -300,3 +300,28 @@ button:disabled{cursor:not-allowed;opacity:.55}
 .download-mod{display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
 .download-mod:hover{border-color:#718d53;color:var(--green)}
 .download-mod:focus-visible{outline:2px solid var(--green);outline-offset:3px}
+
+/* Roomier layout, a proper download button, and clickable table rows */
+.overview-download{display:block;margin-bottom:14px}
+.download-mod{display:flex;width:100%;min-height:54px;font-size:16px;font-weight:700;letter-spacing:.2px;border-radius:12px;background:#34472a;color:var(--green);border:1px solid #718d53;text-decoration:none}
+.download-mod:hover{background:#3d5430;color:#d6ff9f;border-color:#8bb065}
+table tr.selectable{cursor:pointer}
+table tr.selectable:hover td{background:#1a2118}
+.chart-stats{flex-wrap:wrap}
+@media(max-width:700px){
+  .stats{grid-template-columns:1fr;gap:10px}
+  .stats article{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:14px;min-height:0;padding:14px 16px}
+  .stats small{grid-column:1;grid-row:1}
+  .stats em{grid-column:1;grid-row:2}
+  .stats strong{grid-column:2;grid-row:1 / span 2;margin:0;font-size:26px}
+  .panel-head{flex-wrap:wrap;gap:12px}
+  .panel-head .ranges{width:100%}
+  .panel-head .ranges button,.series-row .ranges button{flex:1 1 0;min-height:40px}
+  .series-row{gap:10px}
+  .series-row .ranges{width:100%}
+  #copy-link{flex:1 1 100%;min-height:42px}
+  .series-note{flex:1 1 100%;max-width:none}
+  .chart-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 12px;justify-content:stretch}
+  .chart-stats b{font-size:14px;overflow-wrap:anywhere}
+  .columns,.columns.lower{gap:14px}
+}

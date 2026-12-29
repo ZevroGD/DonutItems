@@ -99,9 +99,9 @@
     const name = esc(itemName(item));
     const price = cash(item.lowest_unit_price);
     if (!full) {
-      return `<tr><td><b class="item-name">${name}</b><small class="item-id">${id}</small></td><td>${fmt(item.listings)}</td><td class="price">${price}</td><td><span class="source">REPORTED</span></td></tr>`;
+      return `<tr class="selectable"><td><b class="item-name">${name}</b><small class="item-id">${id}</small></td><td>${fmt(item.listings)}</td><td class="price">${price}</td><td><span class="source">REPORTED</span></td></tr>`;
     }
-    return `<tr><td><b class="item-name">${name}</b><small class="item-id">${id}</small></td><td class="price">${price}</td><td>${atLowest(item)}</td><td>${fmt(item.listings)}</td><td>${fmt(item.total_count)}</td><td><span class="source">PLAYER REPORTS</span></td><td><button class="link" data-item="${id}">History ↗</button></td></tr>`;
+    return `<tr class="selectable" data-item="${id}"><td><b class="item-name">${name}</b><small class="item-id">${id}</small></td><td class="price">${price}</td><td>${atLowest(item)}</td><td>${fmt(item.listings)}</td><td>${fmt(item.total_count)}</td><td><span class="source">PLAYER REPORTS</span></td><td><button class="link" data-item="${id}">History ↗</button></td></tr>`;
   }
 
   function render() {
@@ -271,6 +271,8 @@
       const data = await api("/seen?item=" + encodeURIComponent(item) + "&limit=45");
       if (request !== S.listingsRequest || item !== S.item) return;
       $("listing-meta").textContent = "Seen in the last 3 hours · " + date(data.snapshot?.at);
+      const entry = S.items.find((x) => x.item === item);
+      $("history-depth").textContent = S.series === "api" && entry ? atLowest(entry).replace(" · ", ", ") : "—";
       swapList($("depth-rows"), (data.depth || []).map((d) =>
         `<tr><td class="price">${cash(d.unit_price)}</td><td>${fmt(d.items)}</td><td>${fmt(d.listings)}</td></tr>`
       ).join("") || '<tr><td colspan="3" class="empty">No recent reports for this item.</td></tr>');
